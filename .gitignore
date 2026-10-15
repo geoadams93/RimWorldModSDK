@@ -1,0 +1,10 @@
+bin/
+obj/
+dist/
+artifacts/
+*.user
+.vs/
+.idea/
+*.swp
+# Machine-specific SDK settings written by `rimsdk setup`
+RimSdk.user.props

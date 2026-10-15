@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    RimSdk.dll: the authoring API mods use in their Definitions/ folder (ModManifest, DefCollection,
+    PatchCollection, Vanilla.*) plus the build engine (namespace RimSdk.Engine) that the `rimsdk`
+    tool runs at build time. It is compiled against the local game install and is never shipped
+    inside a mod.
+  -->
+  <Import Project="$(RimSdkRoot)sdk/RimSdk.Game.props" />
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <OutputPath>$(RimSdkRoot)artifacts/lib/</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <RootNamespace>RimSdk</RootNamespace>
+    <RimSdkCatalogFile>$(BaseIntermediateOutputPath)Vanilla.g.cs</RimSdkCatalogFile>
+    <DebugType>portable</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="@(RimWorldGameReference)" Private="false" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
+    <Compile Include="$(RimSdkCatalogFile)" Link="Generated/Vanilla.g.cs" />
+    <Compile Include="$(RimSdkRoot)sdk/Polyfills.cs" Link="Polyfills.cs" />
+  </ItemGroup>
+
+  <Import Project="$(RimSdkRoot)sdk/RimSdk.Tool.targets" />
+
+  <Target Name="RimSdkCheckGame" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(RimWorldManagedDir)' == ''" Text="$(RimSdkGameMissingMessage)" />
+  </Target>
+
+  <!-- Regenerates the typed vanilla def catalog whenever the game version or the generator changes. -->
+  <Target Name="RimSdkGenerateCatalog" BeforeTargets="CoreCompile" DependsOnTargets="RimSdkBuildTool"
+          Inputs="$(RimWorldPath)Version.txt;$(RimSdkToolDll)" Outputs="$(RimSdkCatalogFile)">
+    <Exec Command="dotnet &quot;$(RimSdkToolDll)&quot; catalog --game &quot;$(RimWorldPath.TrimEnd('\/'))&quot; --out &quot;$(RimSdkCatalogFile)&quot;" />
+    <Touch Files="$(RimSdkCatalogFile)" />
+  </Target>
+</Project>

@@ -1,0 +1,4 @@
+<Project>
+  <!-- Stops the SDK repository's Directory.Build.props from applying: examples build exactly like a mod
+       created with `rimsdk new` somewhere else would. -->
+</Project>

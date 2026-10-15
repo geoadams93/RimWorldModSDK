@@ -1,0 +1,8 @@
+<Project>
+  <!-- Test fixture: a mod with deliberate mistakes. Lines marked "// expect: RSxxxx" must get that diagnostic. -->
+  <PropertyGroup>
+    <RimSdkRoot>$(MSBuildThisFileDirectory)../../../</RimSdkRoot>
+  </PropertyGroup>
+  <Import Project="$(RimSdkRoot)sdk/RimSdk.Mod.props" />
+  <Import Project="$(RimSdkRoot)sdk/RimSdk.Mod.targets" />
+</Project>

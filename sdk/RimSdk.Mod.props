@@ -1,0 +1,60 @@
+<Project>
+  <!--
+    Imported at the top of every RimSdk mod project (see templates/mod/*.csproj).
+
+    One project, two compilations:
+      * the normal build compiles everything, including Definitions/**, against RimSdk.dll. The
+        rimsdk tool runs that assembly to produce the mod's XML;
+      * a second "ship" build (RimSdkShipBuild=true) compiles everything except Definitions/** without
+        RimSdk. That DLL is what goes into the mod's Assemblies folder.
+  -->
+  <PropertyGroup>
+    <RimSdkRoot Condition="'$(RimSdkRoot)' == ''">$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)..'))</RimSdkRoot>
+    <RimSdkRoot>$([MSBuild]::EnsureTrailingSlash('$(RimSdkRoot)'))</RimSdkRoot>
+  </PropertyGroup>
+
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <Import Project="$(MSBuildThisFileDirectory)RimSdk.Game.props" />
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DebugType>portable</DebugType>
+    <Deterministic>true</Deterministic>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- Folder whose C# is evaluated at build time and never shipped. -->
+    <RimSdkDefinitionsFolder Condition="'$(RimSdkDefinitionsFolder)' == ''">Definitions</RimSdkDefinitionsFolder>
+    <!-- Where the packaged mod is written. -->
+    <RimSdkModDir Condition="'$(RimSdkModDir)' == ''">$(MSBuildProjectDirectory)/dist/$(MSBuildProjectName)/</RimSdkModDir>
+    <DefaultItemExcludes>$(DefaultItemExcludes);dist/**</DefaultItemExcludes>
+    <!-- Content folders are copied by rimsdk, not by MSBuild. -->
+    <EnableDefaultNoneItems>false</EnableDefaultNoneItems>
+    <!-- Harmony is referenced (compile only) unless a mod opts out. The Harmony mod provides it at runtime. -->
+    <RimSdkUseHarmony Condition="'$(RimSdkUseHarmony)' == ''">true</RimSdkUseHarmony>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(RimSdkShipBuild)' == 'true'">
+    <IntermediateOutputPath>$(BaseIntermediateOutputPath)ship/$(Configuration)/</IntermediateOutputPath>
+    <OutputPath>bin/ship/$(Configuration)/</OutputPath>
+    <DefineConstants>$(DefineConstants);RIMSDK_SHIP</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="@(RimWorldGameReference)" Private="false" />
+    <Compile Include="$(RimSdkRoot)sdk/Polyfills.cs" Link="Properties/Polyfills.cs" Visible="false" />
+    <PackageReference Include="Lib.Harmony" Version="2.3.6" ExcludeAssets="runtime" PrivateAssets="all" Condition="'$(RimSdkUseHarmony)' == 'true'" />
+    <!-- Editable content shown in the IDE. -->
+    <None Include="About/**;Textures/**;Sounds/**;Languages/**;Defs/**;Patches/**;AssetBundles/**" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RimSdkShipBuild)' != 'true'">
+    <ProjectReference Include="$(RimSdkRoot)src/RimSdk/RimSdk.csproj" Private="true" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(RimSdkShipBuild)' == 'true'">
+    <Compile Remove="$(RimSdkDefinitionsFolder)/**" />
+  </ItemGroup>
+</Project>

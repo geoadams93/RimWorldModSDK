@@ -1,0 +1,17 @@
+<Project>
+  <!--
+    A RimWorld mod built with RimSdk. All build logic lives in the SDK, so you normally never edit this file.
+
+      dotnet build                    -> builds and verifies the mod, writes it to dist/__MODNAME__/
+      dotnet build -p:Deploy=true     -> ...and copies it into RimWorld/Mods
+
+    Definitions/  C# that declares defs, patches, translations and About.xml (build time only, never shipped)
+    Source/       your mod's code (comps, Harmony patches, ...) - compiled into the mod's DLL
+    Textures/ Sounds/ Languages/ About/ Defs/ Patches/   copied into the mod as-is
+  -->
+  <PropertyGroup>
+    <RimSdkRoot>__SDKROOT__</RimSdkRoot>
+  </PropertyGroup>
+  <Import Project="$(RimSdkRoot)sdk/RimSdk.Mod.props" />
+  <Import Project="$(RimSdkRoot)sdk/RimSdk.Mod.targets" />
+</Project>

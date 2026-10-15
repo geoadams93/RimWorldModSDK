@@ -1,0 +1,48 @@
+<Project>
+  <!--
+    Locates the RimWorld installation. Resolution order:
+      1. $(RimWorldPath) passed on the command line or set as an environment variable (RIMWORLD_PATH / RimWorldPath)
+      2. RimSdk.user.props at the SDK root (written by `rimsdk setup`)
+      3. Common Steam install locations
+  -->
+  <PropertyGroup>
+    <RimSdkRoot Condition="'$(RimSdkRoot)' == ''">$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)..'))</RimSdkRoot>
+    <RimSdkRoot>$([MSBuild]::EnsureTrailingSlash('$(RimSdkRoot)'))</RimSdkRoot>
+  </PropertyGroup>
+
+  <Import Project="$(RimSdkRoot)RimSdk.user.props" Condition="'$(RimWorldPath)' == '' And Exists('$(RimSdkRoot)RimSdk.user.props')" />
+
+  <PropertyGroup Condition="'$(RimWorldPath)' == ''">
+    <RimWorldPath Condition="'$(RIMWORLD_PATH)' != ''">$(RIMWORLD_PATH)</RimWorldPath>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RimWorldPath)' == ''">
+    <RimWorldPath Condition="Exists('C:\Program Files (x86)\Steam\steamapps\common\RimWorld')">C:\Program Files (x86)\Steam\steamapps\common\RimWorld</RimWorldPath>
+    <RimWorldPath Condition="'$(RimWorldPath)' == '' And Exists('C:\Program Files\Steam\steamapps\common\RimWorld')">C:\Program Files\Steam\steamapps\common\RimWorld</RimWorldPath>
+    <RimWorldPath Condition="'$(RimWorldPath)' == '' And Exists('$(HOME)/.steam/steam/steamapps/common/RimWorld')">$(HOME)/.steam/steam/steamapps/common/RimWorld</RimWorldPath>
+    <RimWorldPath Condition="'$(RimWorldPath)' == '' And Exists('$(HOME)/Library/Application Support/Steam/steamapps/common/RimWorld')">$(HOME)/Library/Application Support/Steam/steamapps/common/RimWorld</RimWorldPath>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(RimWorldPath)' != ''">
+    <RimWorldPath>$([MSBuild]::EnsureTrailingSlash('$(RimWorldPath)'))</RimWorldPath>
+    <RimWorldManagedDir Condition="'$(RimWorldManagedDir)' == '' And Exists('$(RimWorldPath)RimWorldWin64_Data/Managed')">$(RimWorldPath)RimWorldWin64_Data/Managed/</RimWorldManagedDir>
+    <RimWorldManagedDir Condition="'$(RimWorldManagedDir)' == '' And Exists('$(RimWorldPath)RimWorldLinux_Data/Managed')">$(RimWorldPath)RimWorldLinux_Data/Managed/</RimWorldManagedDir>
+    <RimWorldManagedDir Condition="'$(RimWorldManagedDir)' == '' And Exists('$(RimWorldPath)RimWorldMac.app/Contents/Resources/Data/Managed')">$(RimWorldPath)RimWorldMac.app/Contents/Resources/Data/Managed/</RimWorldManagedDir>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <RimSdkToolDir>$(RimSdkRoot)artifacts/tool/</RimSdkToolDir>
+    <RimSdkToolDll>$(RimSdkToolDir)rimsdk.dll</RimSdkToolDll>
+    <RimSdkGameMissingMessage>RimWorld was not found (RimWorldPath='$(RimWorldPath)'). Run `dotnet "$(RimSdkToolDll)" setup --game "&lt;path to RimWorld&gt;"` from the SDK root (or ./build.ps1 / ./build.sh), or pass -p:RimWorldPath=... / set the RIMWORLD_PATH environment variable.</RimSdkGameMissingMessage>
+  </PropertyGroup>
+
+  <!-- Game assemblies every RimWorld project compiles against. Never copied to the output. -->
+  <ItemGroup Condition="'$(RimWorldManagedDir)' != ''">
+    <RimWorldGameReference Include="$(RimWorldManagedDir)Assembly-CSharp.dll" />
+    <RimWorldGameReference Include="$(RimWorldManagedDir)Assembly-CSharp-firstpass.dll" />
+    <RimWorldGameReference Include="$(RimWorldManagedDir)UnityEngine.dll" />
+    <RimWorldGameReference Include="$(RimWorldManagedDir)UnityEngine.*.dll" />
+    <RimWorldGameReference Include="$(RimWorldManagedDir)Unity.TextMeshPro.dll" Condition="Exists('$(RimWorldManagedDir)Unity.TextMeshPro.dll')" />
+    <RimWorldGameReference Include="$(RimWorldManagedDir)NAudio.dll" Condition="Exists('$(RimWorldManagedDir)NAudio.dll')" />
+    <RimWorldGameReference Include="$(RimWorldManagedDir)NVorbis.dll" Condition="Exists('$(RimWorldManagedDir)NVorbis.dll')" />
+  </ItemGroup>
+</Project>

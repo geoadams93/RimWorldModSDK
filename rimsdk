@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Runs the rimsdk tool (building it first if needed). Example: ./rimsdk new MyMod --output ../MyMod
+DIR="$(cd "$(dirname "$0")" && pwd)"
+if [[ ! -f "$DIR/artifacts/tool/rimsdk.dll" ]]; then
+  dotnet build "$DIR/src/RimSdk.Tool/RimSdk.Tool.csproj" -c Release -nologo -v:q >&2 || exit 1
+fi
+exec dotnet "$DIR/artifacts/tool/rimsdk.dll" "$@"

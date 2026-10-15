@@ -1,0 +1,61 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{8EE2CC99-F024-48C9-9F1C-BCA5FC2EEB90}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RimSdk.Tool", "src\RimSdk.Tool\RimSdk.Tool.csproj", "{DA0FC441-8E11-4412-90EF-F78A37E1B57D}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RimSdk", "src\RimSdk\RimSdk.csproj", "{B8B24C6E-A451-4B09-99E6-25B60B2927D9}"
+	ProjectSection(ProjectDependencies) = postProject
+		{DA0FC441-8E11-4412-90EF-F78A37E1B57D} = {DA0FC441-8E11-4412-90EF-F78A37E1B57D}
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{722EA37E-04E4-43AD-9838-A0808F6F2BBD}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RimSdk.Tests", "tests\RimSdk.Tests\RimSdk.Tests.csproj", "{63E69779-DD5E-41B0-B1A3-25A5B47E8F5C}"
+	ProjectSection(ProjectDependencies) = postProject
+		{DA0FC441-8E11-4412-90EF-F78A37E1B57D} = {DA0FC441-8E11-4412-90EF-F78A37E1B57D}
+	EndProjectSection
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "examples", "examples", "{7F6E310C-6CA5-486B-BAC2-95F86564DECC}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PlasmaArmory", "examples\PlasmaArmory\PlasmaArmory.csproj", "{CC7EFDAB-1784-406F-9CAA-6BBD6DFCA733}"
+	ProjectSection(ProjectDependencies) = postProject
+		{DA0FC441-8E11-4412-90EF-F78A37E1B57D} = {DA0FC441-8E11-4412-90EF-F78A37E1B57D}
+	EndProjectSection
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{DA0FC441-8E11-4412-90EF-F78A37E1B57D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DA0FC441-8E11-4412-90EF-F78A37E1B57D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DA0FC441-8E11-4412-90EF-F78A37E1B57D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DA0FC441-8E11-4412-90EF-F78A37E1B57D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B8B24C6E-A451-4B09-99E6-25B60B2927D9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B8B24C6E-A451-4B09-99E6-25B60B2927D9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B8B24C6E-A451-4B09-99E6-25B60B2927D9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B8B24C6E-A451-4B09-99E6-25B60B2927D9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{63E69779-DD5E-41B0-B1A3-25A5B47E8F5C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{63E69779-DD5E-41B0-B1A3-25A5B47E8F5C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{63E69779-DD5E-41B0-B1A3-25A5B47E8F5C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{63E69779-DD5E-41B0-B1A3-25A5B47E8F5C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{CC7EFDAB-1784-406F-9CAA-6BBD6DFCA733}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{CC7EFDAB-1784-406F-9CAA-6BBD6DFCA733}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{CC7EFDAB-1784-406F-9CAA-6BBD6DFCA733}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{CC7EFDAB-1784-406F-9CAA-6BBD6DFCA733}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{DA0FC441-8E11-4412-90EF-F78A37E1B57D} = {8EE2CC99-F024-48C9-9F1C-BCA5FC2EEB90}
+		{B8B24C6E-A451-4B09-99E6-25B60B2927D9} = {8EE2CC99-F024-48C9-9F1C-BCA5FC2EEB90}
+		{63E69779-DD5E-41B0-B1A3-25A5B47E8F5C} = {722EA37E-04E4-43AD-9838-A0808F6F2BBD}
+		{CC7EFDAB-1784-406F-9CAA-6BBD6DFCA733} = {7F6E310C-6CA5-486B-BAC2-95F86564DECC}
+	EndGlobalSection
+EndGlobal

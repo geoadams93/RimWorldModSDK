@@ -1,0 +1,51 @@
+<Project>
+  <!-- Imported at the bottom of every RimSdk mod project. -->
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+  <Import Project="$(MSBuildThisFileDirectory)RimSdk.Tool.targets" />
+
+  <PropertyGroup>
+    <!-- `dotnet build -p:Deploy=true` copies the packaged mod into <RimWorld>/Mods. -->
+    <RimSdkDeploy Condition="'$(RimSdkDeploy)' == ''">$(Deploy)</RimSdkDeploy>
+    <RimSdkVerify Condition="'$(RimSdkVerify)' == ''">true</RimSdkVerify>
+    <!-- Also load the packaged folder like the game does (rimsdk check). On by default for Release builds. -->
+    <RimSdkCheckPackage Condition="'$(RimSdkCheckPackage)' == '' And '$(Configuration)' == 'Release'">true</RimSdkCheckPackage>
+  </PropertyGroup>
+
+  <Target Name="RimSdkCheckGame" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(RimWorldManagedDir)' == ''" Text="$(RimSdkGameMissingMessage)" />
+  </Target>
+
+  <!-- After the normal (development) build: compile the shipped DLL, then let rimsdk evaluate the
+       Definitions, verify them with the game's loader and write the packaged mod. -->
+  <Target Name="RimSdkPackage" AfterTargets="Build" DependsOnTargets="RimSdkBuildTool"
+          Condition="'$(RimSdkShipBuild)' != 'true' And '$(DesignTimeBuild)' != 'true' And '$(BuildingProject)' != 'false'">
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Build" Properties="RimSdkShipBuild=true;Configuration=$(Configuration);Platform=$(Platform)">
+      <Output TaskParameter="TargetOutputs" ItemName="_RimSdkShipAssembly" />
+    </MSBuild>
+
+    <PropertyGroup>
+      <_RimSdkCommand>dotnet "$(RimSdkToolDll)" compile</_RimSdkCommand>
+      <_RimSdkCommand>$(_RimSdkCommand) --project "$(MSBuildProjectDirectory)"</_RimSdkCommand>
+      <_RimSdkCommand>$(_RimSdkCommand) --dev "$(TargetPath)"</_RimSdkCommand>
+      <_RimSdkCommand>$(_RimSdkCommand) --ship "@(_RimSdkShipAssembly->'%(FullPath)')"</_RimSdkCommand>
+      <_RimSdkCommand>$(_RimSdkCommand) --out "$(RimSdkModDir.TrimEnd('\/'))"</_RimSdkCommand>
+      <_RimSdkCommand>$(_RimSdkCommand) --game "$(RimWorldPath.TrimEnd('\/'))"</_RimSdkCommand>
+      <_RimSdkCommand>$(_RimSdkCommand) --work "$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath.TrimEnd('\/'))/rimsdk"</_RimSdkCommand>
+      <_RimSdkCommand Condition="'$(RimSdkVerify)' != 'true'">$(_RimSdkCommand) --no-verify</_RimSdkCommand>
+      <_RimSdkCommand Condition="'$(RimSdkCheckPackage)' == 'true'">$(_RimSdkCommand) --check</_RimSdkCommand>
+      <_RimSdkCommand Condition="'$(RimSdkDeploy)' == 'true'">$(_RimSdkCommand) --deploy</_RimSdkCommand>
+      <_RimSdkCommand Condition="'$(RimSdkVerbose)' == 'true'">$(_RimSdkCommand) --verbose</_RimSdkCommand>
+      <_RimSdkCommand Condition="'$(RimSdkNoWarn)' != ''">$(_RimSdkCommand) --nowarn "$(RimSdkNoWarn)"</_RimSdkCommand>
+    </PropertyGroup>
+
+    <Exec Command="$(_RimSdkCommand)" IgnoreExitCode="true" ConsoleToMSBuild="false">
+      <Output TaskParameter="ExitCode" PropertyName="_RimSdkExitCode" />
+    </Exec>
+    <!-- Exit code 1 means rimsdk already reported the errors (in MSBuild format, so they appear in the IDE). -->
+    <Error Condition="'$(_RimSdkExitCode)' != '0' And '$(_RimSdkExitCode)' != '1'" Text="rimsdk failed unexpectedly (exit code $(_RimSdkExitCode)); see the output above." />
+  </Target>
+
+  <Target Name="RimSdkClean" AfterTargets="Clean" Condition="'$(RimSdkShipBuild)' != 'true'">
+    <RemoveDir Directories="$(RimSdkModDir)" />
+  </Target>
+</Project>
