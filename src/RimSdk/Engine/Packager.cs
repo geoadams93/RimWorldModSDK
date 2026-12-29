@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -16,15 +17,16 @@ namespace RimSdk.Engine
     /// &lt;version&gt;/Assemblies/  the mod's DLL (without the Definitions code)
     /// &lt;version&gt;/Defs/        generated + hand written def XML
     /// &lt;version&gt;/Patches/     generated + hand written patches
-    /// Common/Languages, Common/Textures, Common/Sounds, Common/AssetBundles
+    /// Common/               Languages, Textures, Sounds and the other content folders
+    /// &lt;older version&gt;/     the project's own folder of that name, if any
     /// </code>
     /// </summary>
     internal sealed class Packager
     {
-        private static readonly HashSet<string> ExcludedAssemblies = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "0Harmony", "RimSdk", "Assembly-CSharp", "Assembly-CSharp-firstpass", "UnityEngine", "netstandard", "mscorlib",
-        };
+        /// <summary>Project folders copied as they are, for every game version.</summary>
+        private static readonly string[] CommonFolders = { "Languages", "Textures", "Sounds", "Strings", "AssetBundles", "Shaders" };
+
+        private static readonly Regex VersionFolder = new Regex(@"^\d+\.\d+$");
 
         private readonly ModBuilder _b;
         private readonly BuildOptions _o;
@@ -38,54 +40,85 @@ namespace RimSdk.Engine
         public void Write()
         {
             var outDir = _o.OutDir;
-            if (Directory.Exists(outDir))
-            {
-                // Only clear what we own; keep e.g. a .git folder a modder may have put there.
-                foreach (var entry in new DirectoryInfo(outDir).EnumerateFileSystemInfos())
-                {
-                    if (entry.Name.StartsWith(".", StringComparison.Ordinal))
-                        continue;
-                    if (entry is DirectoryInfo d) d.Delete(true); else entry.Delete();
-                }
-            }
-            Directory.CreateDirectory(outDir);
             var version = _b.VersionFolder;
+            // Content for other game versions, maintained by hand: 1.6/, 1.5/, ...
+            var otherVersions = Directory.GetDirectories(_o.ProjectDir).Select(Path.GetFileName)
+                .Where(d => VersionFolder.IsMatch(d) && d != version).OrderByDescending(Version.Parse).ToList();
+            CheckProject(version, otherVersions);
+            if (_b.Diag.HasErrors || !ClearOutput(outDir))
+                return;
+
             var versionDir = Path.Combine(outDir, version);
             var commonDir = Path.Combine(outDir, "Common");
-
             WriteAbout(Path.Combine(outDir, "About"));
-            WriteLoadFolders(outDir, version);
+            WriteLoadFolders(outDir, otherVersions.Prepend(version));
 
-            // Assemblies
             var asmDir = Path.Combine(versionDir, "Assemblies");
             Directory.CreateDirectory(asmDir);
             if (!string.IsNullOrEmpty(_o.ShipAssemblyPath) && File.Exists(_o.ShipAssemblyPath))
-            {
-                var shipDir = Path.GetDirectoryName(_o.ShipAssemblyPath);
-                foreach (var dll in Directory.GetFiles(shipDir, "*.dll"))
-                {
-                    var name = Path.GetFileNameWithoutExtension(dll);
-                    if (ExcludedAssemblies.Contains(name) || name.StartsWith("UnityEngine.", StringComparison.OrdinalIgnoreCase) || name.StartsWith("System.", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Microsoft.", StringComparison.OrdinalIgnoreCase))
-                        continue;
+                foreach (var dll in Directory.GetFiles(Path.GetDirectoryName(_o.ShipAssemblyPath), "*.dll").Where(dll => !IsProvidedAtRuntime(dll)))
                     File.Copy(dll, Path.Combine(asmDir, Path.GetFileName(dll)), true);
-                }
-            }
 
-            // Defs and patches
             foreach (var file in _b.DefFiles)
                 Save(file.Value, Path.Combine(versionDir, "Defs", file.Key + ".xml"));
             foreach (var file in _b.PatchFiles)
                 Save(file.Value, Path.Combine(versionDir, "Patches", file.Key + ".xml"));
-            CopyDir(Path.Combine(_o.ProjectDir, "Defs"), Path.Combine(versionDir, "Defs"), "*.xml");
-            CopyDir(Path.Combine(_o.ProjectDir, "Patches"), Path.Combine(versionDir, "Patches"), "*.xml");
-
-            // Common content
             foreach (var file in _b.LanguageFiles)
                 Save(file.Value, Path.Combine(commonDir, "Languages", file.Key));
-            CopyDir(Path.Combine(_o.ProjectDir, "Languages"), Path.Combine(commonDir, "Languages"), "*");
-            CopyDir(Path.Combine(_o.ProjectDir, "Textures"), Path.Combine(commonDir, "Textures"), "*");
-            CopyDir(Path.Combine(_o.ProjectDir, "Sounds"), Path.Combine(commonDir, "Sounds"), "*");
-            CopyDir(Path.Combine(_o.ProjectDir, "AssetBundles"), Path.Combine(commonDir, "AssetBundles"), "*");
+
+            CopyDir(Path.Combine(_o.ProjectDir, "Defs"), Path.Combine(versionDir, "Defs"), "*.xml");
+            CopyDir(Path.Combine(_o.ProjectDir, "Patches"), Path.Combine(versionDir, "Patches"), "*.xml");
+            foreach (var folder in CommonFolders)
+                CopyDir(Path.Combine(_o.ProjectDir, folder), Path.Combine(commonDir, folder), "*");
+            foreach (var other in otherVersions)
+                CopyDir(Path.Combine(_o.ProjectDir, other), Path.Combine(outDir, other), "*");
+        }
+
+        /// <summary>Libraries the player's game already has: its own, and Harmony (a mod dependency).</summary>
+        private bool IsProvidedAtRuntime(string dll) =>
+            Path.GetFileNameWithoutExtension(dll) is "0Harmony" or "RimSdk"
+            || File.Exists(Path.Combine(Path.GetDirectoryName(typeof(Verse.Def).Assembly.Location), Path.GetFileName(dll)));
+
+        /// <summary>Reports files and folders in the project that would be lost or overwritten in the package.</summary>
+        private void CheckProject(string version, List<string> otherVersions)
+        {
+            void Collisions(string folder, IEnumerable<string> generated)
+            {
+                foreach (var file in generated.Select(f => Path.Combine(_o.ProjectDir, folder, f)).Where(File.Exists))
+                    _b.Diag.Error(Codes.Package, $"{Path.GetRelativePath(_o.ProjectDir, file)} has the same name as a file generated from Definitions/. Rename one of them.", file);
+            }
+            Collisions("Defs", _b.DefFiles.Keys.Select(f => f + ".xml"));
+            Collisions("Patches", _b.PatchFiles.Keys.Select(f => f + ".xml"));
+            Collisions("Languages", _b.LanguageFiles.Keys);
+            Collisions("About", new[] { "About.xml" });
+
+            var ignored = Path.Combine(_o.ProjectDir, version);
+            if (Directory.Exists(ignored))
+                _b.Diag.Error(Codes.Package, $"The project has a {version}/ folder, but {version} is the version being built and its folder is generated. Move the files to Defs/, Patches/, Textures/, ... in the project folder.", ignored);
+            foreach (var missing in _b.Manifest.SupportedVersions.Where(v => v != version && !otherVersions.Contains(v)))
+                _b.Diag.Warning(Codes.ManifestValue, $"SupportedVersions includes {missing}, but the project has no {missing}/ folder with the defs and assemblies for it. This build only makes the content for {version}.", _b.TypeLocation(_b.Manifest.GetType()));
+        }
+
+        /// <summary>Removes the previous package. Refuses to touch a folder that holds anything a package doesn't.</summary>
+        private bool ClearOutput(string outDir)
+        {
+            if (Directory.Exists(outDir))
+            {
+                // Dot files (such as a .git folder) are the modder's own and stay.
+                var entries = new DirectoryInfo(outDir).GetFileSystemInfos().Where(e => !e.Name.StartsWith(".", StringComparison.Ordinal)).ToList();
+                var foreign = entries.FirstOrDefault(e => e is DirectoryInfo ? e.Name != "About" && e.Name != "Common" && !VersionFolder.IsMatch(e.Name) : e.Name != "LoadFolders.xml");
+                if (foreign != null)
+                {
+                    _b.Diag.Error(Codes.Package, $"The output folder {outDir} contains '{foreign.Name}', which RimSdk didn't put there. The folder is replaced on every build, so point RimSdkModDir to an empty one.");
+                    return false;
+                }
+                foreach (var entry in entries)
+                {
+                    if (entry is DirectoryInfo d) d.Delete(true); else entry.Delete();
+                }
+            }
+            Directory.CreateDirectory(outDir);
+            return true;
         }
 
         private void WriteAbout(string aboutDir)
@@ -144,13 +177,13 @@ namespace RimSdk.Engine
                 File.WriteAllText(Path.Combine(aboutDir, "PublishedFileId.txt"), m.PublishedFileId.Value.ToString());
         }
 
-        private static void WriteLoadFolders(string outDir, string version)
+        private static void WriteLoadFolders(string outDir, IEnumerable<string> versions)
         {
             var doc = new XDocument(new XDeclaration("1.0", "utf-8", null),
-                new XElement("loadFolders",
+                new XElement("loadFolders", versions.Select(version =>
                     new XElement("v" + version,
                         new XElement("li", "Common"),
-                        new XElement("li", version))));
+                        new XElement("li", version)))));
             Save(doc, Path.Combine(outDir, "LoadFolders.xml"));
         }
 

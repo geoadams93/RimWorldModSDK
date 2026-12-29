@@ -29,10 +29,6 @@ namespace RimSdk.Engine
 
         public void Run()
         {
-            _env.RegisterModAssembly(_o.DevAssembly, _b.Manifest?.PackageId);
-            var fakePack = LoadedModManager.RunningMods.Last();
-            fakePack.loadOrder = 10000;
-
             // 1. Our XML as the game will see it.
             var doc = new XmlDocument();
             var root = doc.AppendChild(doc.CreateElement("Defs"));
@@ -50,7 +46,7 @@ namespace RimSdk.Engine
             {
                 foreach (XmlNode n in root.ChildNodes)
                     if (n is XmlElement)
-                        XmlInheritance.TryRegister(n, fakePack);
+                        XmlInheritance.TryRegister(n, _env.ModPack);
                 XmlInheritance.Resolve();
             });
             ReportLog(inheritanceLog, Codes.GameLoadError, null, "XML inheritance");
@@ -105,7 +101,7 @@ namespace RimSdk.Engine
                 if (md == null)
                     continue;
                 var writer = new DefWriter(new Diagnostics(), _b);
-                writer.BeginSubject(md.Subject, md.Location, _b.AvailablePackages(md.Meta));
+                writer.BeginSubject(md.Subject, md.Location, _b.ActivePackages(md.Meta));
                 var again = writer.WriteDef(def, md.Meta);
                 var diff = FirstMissing(md.Xml, again, md.Xml.Name.LocalName);
                 if (diff != null)
@@ -121,18 +117,14 @@ namespace RimSdk.Engine
                 var log = _env.Capture(() =>
                 {
                     try { def.ResolveReferences(); }
-                    catch (Exception) { /* graphics etc. are unavailable headless; ConfigErrors is still useful */ }
+                    catch (Exception ex) { _b.Diag.Info(Codes.ConfigError, $"{md.Subject}: ResolveReferences() failed: {ex.GetBaseException().Message}", md.Location); }
                     try { errors = def.ConfigErrors().ToList(); }
-                    catch (Exception ex) { _b.Diag.Info(Codes.ConfigError, $"{md.Subject}: ConfigErrors() could not run headless: {ex.GetBaseException().Message}", md.Location); }
+                    catch (Exception ex) { _b.Diag.Info(Codes.ConfigError, $"{md.Subject}: ConfigErrors() failed: {ex.GetBaseException().Message}", md.Location); }
                 });
                 if (errors == null)
                     continue;
                 foreach (var e in errors.Distinct())
-                {
-                    if (IsHeadlessArtifact(e))
-                        continue;
                     _b.Diag.Error(Codes.ConfigError, $"{md.Subject}: {e}", md.Location);
-                }
             }
 
             // 7. Patches: apply to the vanilla XML (plus our defs) like the game does.
@@ -194,8 +186,9 @@ namespace RimSdk.Engine
             }
 
             // Patched vanilla defs must still load.
-            foreach (var target in _b.Patches.SelectMany(p => p.Builder.Entries).OfType<DefPatchEntry>().Select(e => e.Target).Distinct(ReferenceComparer<Def>.Instance))
+            foreach (var entries in _b.Patches.SelectMany(p => p.Builder.Entries).OfType<DefPatchEntry>().GroupBy(e => e.Target, ReferenceComparer<Def>.Instance))
             {
+                var target = entries.Key;
                 var element = XmlTypeInfo.XmlTypeName(DefWriter.DatabaseType(target.GetType()));
                 var node = unified.DocumentElement.SelectSingleNode($"{element}[defName=\"{target.defName}\"]") as XmlElement;
                 if (node == null)
@@ -203,14 +196,13 @@ namespace RimSdk.Engine
                 var copy = (XmlElement)node.CloneNode(true);
                 var log = _env.Capture(() =>
                 {
-                    XmlInheritance.TryRegister(copy, LoadedModManager.RunningMods.Last());
+                    XmlInheritance.TryRegister(copy, _env.ModPack);
                     XmlInheritance.Resolve();
                     DirectXmlToObjectNew.DefFromNodeNew(copy, null);
                     DirectXmlCrossRefLoader.ResolveAllWantedCrossReferences(FailMode.LogErrors);
                     DirectXmlCrossRefLoader.Clear();
                 });
-                var loc = PatchWriter.OperationLocations.Values.FirstOrDefault();
-                ReportLog(log, Codes.Patch, loc, $"patched {element} '{target.defName}'");
+                ReportLog(log, Codes.Patch, entries.First().Location, $"patched {element} '{target.defName}'");
             }
         }
 
@@ -257,17 +249,6 @@ namespace RimSdk.Engine
             return false;
         }
 
-        /// <summary>Messages caused by running without Unity (textures, shaders, sounds) rather than by the XML.</summary>
-        internal static bool IsHeadlessArtifact(string text)
-        {
-            string[] markers =
-            {
-                "Could not load Texture2D", "MatFrom with null", "Could not load shader", "Could not execute post-long-event action",
-                "Exception getting Verse.Graphic", "Failed to find any textures at", "UnityEngine.", "AudioClip",
-            };
-            return markers.Any(text.Contains);
-        }
-
         private void ReportLog(List<LogMessage> log, string code, string location, string subject)
         {
             foreach (var m in log)
@@ -276,7 +257,7 @@ namespace RimSdk.Engine
 
         private void Report(LogMessage m, string code, string location, string subject)
         {
-            if (m.type == LogMessageType.Message || IsHeadlessArtifact(m.text))
+            if (m.type == LogMessageType.Message)
                 return;
             var text = GameEnvironment.FirstLine(m.text);
             if (m.type == LogMessageType.Error)

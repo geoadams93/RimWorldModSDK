@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The `rimsdk` command line tool. It scaffolds mods, builds the headless game shim and
+  <!-- The `rimsdk` command line tool. It scaffolds mods, generates the vanilla catalog and
        hosts the RimSdk engine (src/RimSdk) inside an isolated AssemblyLoadContext. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <RollForward>Major</RollForward>
     <AssemblyName>rimsdk</AssemblyName>
     <RootNamespace>RimSdk.Tool</RootNamespace>
@@ -16,7 +16,7 @@
   <ItemGroup>
     <PackageReference Include="Mono.Cecil" Version="0.11.6" />
     <!-- Mods may reference Harmony; the engine needs 0Harmony.dll to load their types. -->
-    <PackageReference Include="Lib.Harmony" Version="2.3.6" />
+    <PackageReference Include="Lib.Harmony" Version="$(RimSdkHarmonyVersion)" />
   </ItemGroup>
 
   <ItemGroup>

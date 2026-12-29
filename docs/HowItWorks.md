@@ -6,7 +6,7 @@
 |---|---|
 | `sdk/RimSdk.Mod.props/.targets` | MSBuild logic imported by every mod project |
 | `src/RimSdk` → `artifacts/lib/RimSdk.dll` | authoring API (`RimSdk` namespace) + build engine (`RimSdk.Engine`), compiled against your game install |
-| `src/RimSdk.Tool` → `artifacts/tool/rimsdk.dll` | CLI: headless shim, vanilla catalog generator, `new`/`check`/`deploy`, engine host |
+| `src/RimSdk.Tool` → `artifacts/tool/rimsdk.dll` | CLI: vanilla catalog generator, `new`/`check`/`deploy`, engine host |
 
 ## One project, two compilations
 
@@ -21,34 +21,38 @@ A mod's `.csproj` imports `RimSdk.Mod.props` and `RimSdk.Mod.targets`. A normal 
 So RimSdk never ends up inside a mod, and code in `Source/` can't depend on build-time-only code by
 accident: it wouldn't compile in step 2.
 
-Both builds target .NET Framework 4.7.2, which is what RimWorld's Mono runtime runs. Modern C# works
-(`sdk/Polyfills.cs` supplies `init`/`required` support). Game assemblies are referenced from your
-install and never copied.
+The package doesn't mention RimSdk anywhere either, and the shipped DLL contains neither your computer's
+folder names nor the Git commit it was built from, both of which .NET writes into DLLs by default.
+
+Both builds target .NET 10, which RimWorld 1.7 runs on. Game assemblies are referenced from your install
+and never copied: `Assembly-CSharp.dll` (the game), `UnityStubs.dll` (the game's own implementation of the
+`UnityEngine` API) and `Waylith.dll` (its engine).
 
 ## The headless game
 
 RimSdk doesn't model RimWorld's XML rules from documentation. It runs RimWorld's actual code at build
 time.
 
-**The shim.** The game's managed assemblies run on Unity, so `UnityEngine.*` is full of native methods
-that don't exist outside the Unity player. `ShimBuilder` uses Mono.Cecil to make a copy of the game's
-`Managed/` folder (cached in `%LOCALAPPDATA%/RimSdk/shim/<hash>`) in which:
+RimWorld 1.7 is an ordinary .NET 10 program, so its assemblies are used as they are. `GameLoadContext`
+loads them, the RimSdk engine and the mod's development assembly into an isolated `AssemblyLoadContext`.
+The game's native libraries (graphics, audio, Steam) are kept out on purpose, so that a build behaves the
+same on every machine.
 
-* every native method (InternalCall, P/Invoke, or no IL body) gets a managed body returning a default
-  value. Methods returning a `UnityEngine.Object` return an uninitialized instance. Unity's `==`
-  operator treats that instance as null (Unity's "fake null"), but calling members on it doesn't
-  throw `NullReferenceException`s;
-* every static constructor in the game's code is split at each field initializer, and each part is
-  wrapped in `try/catch`. A failing texture lookup in `BaseContent` leaves that one field null instead
-  of making the whole type unusable.
+**Starting the engine.** `HeadlessRuntime` does what the game's launcher does before any game code runs:
+the log system, the Unity compatibility runtime, the game's `Assets.zip` and the main thread. It creates no
+window. `SilentAudio` stands in for the sound device: it finds sound files but doesn't play them.
 
-**Booting.** `GameEnvironment` loads the shim, the RimSdk engine and the mod's development assembly into
-an isolated `AssemblyLoadContext` on .NET 8. It then sets the few fields Unity normally initializes
-(data paths, main thread), writes a `ModsConfig.xml` activating Core and every installed expansion,
-and calls the game's own pipeline: `ModLister`, `LoadedModManager.InitializeMods`, `LoadModXML`,
+**Loading the content.** `GameEnvironment` first points the game's save data and Mods folders into the
+build's own work folder, so a build never touches your saves, settings or installation. It then writes a
+`ModsConfig.xml` activating Core and every installed expansion, and follows the game's own
+`PlayDataLoader.DoPlayLoad`: `ModLister`, `LoadedModManager.InitializeMods`, textures, `LoadModXML`,
 `CombineIntoUnifiedXML`, `ApplyPatches`, `ParseAndProcessXML` (XML inheritance + deserialization),
-`DefDatabase<T>.AddAllInMods` and `DirectXmlCrossRefLoader.ResolveAllWantedCrossReferences`. The
-official content (about 13,000 defs with all expansions) loads in about 2 seconds.
+`DefDatabase<T>.AddAllInMods`, cross references and `DefGenerator` (blueprints, corpses, meat, ...). The
+official content (about 15,000 defs with all expansions) loads in about 2 seconds, and the game logs no
+warnings or errors on the way.
+
+A build stops there, before `ResolveReferences()`, so that vanilla defs still have the values from their
+XML. `rimsdk check` runs the rest of the start-up too.
 
 ## Evaluating definitions
 
@@ -76,7 +80,7 @@ same metadata the loader uses:
   `(1, 2, 3)`, colors, flags as `A, B`, ...), and every formatted value is parsed back with
   `ParseHelper` to prove it round-trips.
 * **Def references** are written as defNames. Each one is classified as the mod's own, vanilla (and
-  from which expansion), or another mod's (`DefRefs.Named`). Anything else is an error. References to
+  which expansions it needs), or another mod's (`DefRefs.Named`). Anything else is an error. References to
   expansion content that isn't guaranteed to be present get `MayRequire` attributes.
 * **Custom formats.** Types with a `LoadDataFromXmlCustom` method (stat modifiers, cost lists, skill
   requirements, ~60 more) have their own XML shape. RimSdk reads each loader's IL to find out which
@@ -92,7 +96,8 @@ same metadata the loader uses:
 
 With the XML written, `Verifier` replays what the game does with it:
 
-1. registers your nodes with the game's `XmlInheritance` and resolves them;
+1. registers the project as a content pack, so the game finds its types, textures and shaders, registers
+   your nodes with the game's `XmlInheritance` and resolves them;
 2. deserializes each def with `DirectXmlToObjectNew.DefFromNodeNew` and captures everything the game
    logs. The log is cleared before each step, so every message belongs to that def;
 3. adds the defs to the `DefDatabase`s (replacing same-named vanilla defs, like the game does) and
@@ -102,13 +107,14 @@ With the XML written, `Verifier` replays what the game does with it:
 6. applies all patch operations to a copy of the unified vanilla XML with the game's `PatchOperation`
    classes, and reloads every patched def.
 
-Messages that only come from running without graphics (textures, shaders, materials) are filtered out.
-
 `rimsdk check <mod folder>` goes one step further, in a fresh process. It points the game's Mods
 folder at the mod's parent folder, activates the mod, and starts the game's pipeline from scratch.
 That covers About.xml, LoadFolders, loading the mod's DLL with `Assembly.LoadFrom`, Defs and Patches
-from disk, inheritance, cross references and `ConfigErrors()`. It reports every message that a cached
-vanilla-only start doesn't also produce. It works for any mod, RimSdk or not.
+from disk, textures, sounds, inheritance, cross references, `ResolveReferences()`, icons and
+`ConfigErrors()`. The official content alone logs nothing, so every warning or error is about the mod. It
+works for any mod, RimSdk or not. Mods built for RimWorld 1.6 get `UnityStubs.dll` in place of Unity's
+assemblies, as in the game, but the .NET runtime doing the check lacks the other compatibility switches of
+the game's own runtime, so a few old mods may fail here and still work in the game.
 
 ## Source locations
 
@@ -129,12 +135,12 @@ When `RimSdk.dll` is built, `rimsdk catalog` scans `Data/*/Defs` of your install
 * `XmlSetters`: a `Set_<field>` extension method for every private field the loader can set on types
   reachable from defs.
 
-It is regenerated when the game version changes.
+It is regenerated when the game version or the set of installed expansions changes.
 
 ## Conformance test
 
 `rimsdk selftest` writes every vanilla def with `DefWriter`, loads the result with the game's loader
-and writes it again. About 90% of the 13,000 defs come back byte-identical. The rest are explained:
-the game's `PostLoad` adds defaults (extra elements), some vanilla references point at defs that no
-longer exist, and texture-only shader parameters can't be recovered from a loaded texture. The test
-fails on any writer exception or on a drop below 85%.
+and writes it again. About 99% of the 15,000 defs come back identical. Nearly all of the rest have shader
+parameters that are textures, which can't be turned back into a path once loaded. The test fails if a
+vanilla def can't be loaded, on any writer exception, or below 95%. Run it after a game update to see
+whether RimSdk still understands the game.

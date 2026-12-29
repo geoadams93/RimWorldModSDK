@@ -15,7 +15,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-command -v dotnet >/dev/null || { echo "The .NET SDK (8 or newer) is required: https://dotnet.microsoft.com/download" >&2; exit 1; }
+command -v dotnet >/dev/null || { echo "The .NET SDK (10 or newer) is required: https://dotnet.microsoft.com/download" >&2; exit 1; }
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 
 echo "==> Building the rimsdk tool"

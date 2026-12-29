@@ -2,7 +2,7 @@
   <!-- Integration tests: they build real mods with `dotnet build` against the local RimWorld install
        (tests are skipped when RimWorld can't be found). -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <RollForward>Major</RollForward>

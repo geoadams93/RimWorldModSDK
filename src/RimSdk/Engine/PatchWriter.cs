@@ -81,7 +81,7 @@ namespace RimSdk.Engine
             var elementName = XmlTypeInfo.XmlTypeName(DefWriter.DatabaseType(def.GetType()));
             var defPath = $"Defs/{elementName}[defName=\"{def.defName}\"]";
             var ops = new List<XElement>();
-            _b.Writer.BeginSubject($"patch of {def.defName}", location, new[] { "ludeon.rimworld", info.PackageId }.Where(p => p != null).Concat(_b.AvailablePackages(null)));
+            _b.Writer.BeginSubject($"patch of {def.defName}", location, _b.ActivePackages(null).And(info.Requires));
             foreach (var step in dp.Steps)
             {
                 var stepOps = WriteStep(defPath, step, step.Location ?? location);

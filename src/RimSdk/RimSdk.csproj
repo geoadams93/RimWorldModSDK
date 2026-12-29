@@ -8,21 +8,24 @@
   <Import Project="$(RimSdkRoot)sdk/RimSdk.Game.props" />
 
   <PropertyGroup>
-    <TargetFramework>net472</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <OutputPath>$(RimSdkRoot)artifacts/lib/</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <RootNamespace>RimSdk</RootNamespace>
     <RimSdkCatalogFile>$(BaseIntermediateOutputPath)Vanilla.g.cs</RimSdkCatalogFile>
     <DebugType>portable</DebugType>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
   </PropertyGroup>
 
   <ItemGroup>
     <Reference Include="@(RimWorldGameReference)" Private="false" />
-    <Reference Include="System.Xml" />
-    <Reference Include="System.Xml.Linq" />
+    <!-- The headless game environment also starts the engine's runtime and log system. -->
+    <Reference Include="$(RimWorldManagedDir)Brutal.Core.Logging.dll" Private="false" />
+    <Reference Include="$(RimWorldManagedDir)Microsoft.Extensions.DependencyInjection.Abstractions.dll" Private="false" />
+    <Reference Include="$(RimWorldManagedDir)Microsoft.Extensions.Logging.dll" Private="false" />
+    <Reference Include="$(RimWorldManagedDir)Microsoft.Extensions.Logging.Abstractions.dll" Private="false" />
     <Compile Include="$(RimSdkCatalogFile)" Link="Generated/Vanilla.g.cs" />
-    <Compile Include="$(RimSdkRoot)sdk/Polyfills.cs" Link="Polyfills.cs" />
   </ItemGroup>
 
   <Import Project="$(RimSdkRoot)sdk/RimSdk.Tool.targets" />
@@ -31,10 +34,19 @@
     <Error Condition="'$(RimWorldManagedDir)' == ''" Text="$(RimSdkGameMissingMessage)" />
   </Target>
 
-  <!-- Regenerates the typed vanilla def catalog whenever the game version or the generator changes. -->
-  <Target Name="RimSdkGenerateCatalog" BeforeTargets="CoreCompile" DependsOnTargets="RimSdkBuildTool"
-          Inputs="$(RimWorldPath)Version.txt;$(RimSdkToolDll)" Outputs="$(RimSdkCatalogFile)">
-    <Exec Command="dotnet &quot;$(RimSdkToolDll)&quot; catalog --game &quot;$(RimWorldPath.TrimEnd('\/'))&quot; --out &quot;$(RimSdkCatalogFile)&quot;" />
+  <!-- What the catalog depends on besides the generator: the game version and the installed expansions. -->
+  <Target Name="RimSdkCatalogInputs">
+    <ItemGroup>
+      <_RimSdkGameContent Include="$(RimWorldPath)Data/*/About/About.xml" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(BaseIntermediateOutputPath)catalog-inputs.txt" WriteOnlyWhenDifferent="true" Overwrite="true"
+                      Lines="$([System.IO.File]::ReadAllText('$(RimWorldPath)Version.txt').Trim());@(_RimSdkGameContent)" />
+  </Target>
+
+  <!-- Regenerates the typed vanilla def catalog when any of that changes. -->
+  <Target Name="RimSdkGenerateCatalog" BeforeTargets="CoreCompile" DependsOnTargets="RimSdkBuildTool;RimSdkCatalogInputs"
+          Inputs="$(BaseIntermediateOutputPath)catalog-inputs.txt;$(RimSdkToolDll)" Outputs="$(RimSdkCatalogFile)">
+    <Exec Command="&quot;$(RimSdkDotnet)&quot; &quot;$(RimSdkToolDll)&quot; catalog --game &quot;$(RimWorldPath.TrimEnd('\/'))&quot; --out &quot;$(RimSdkCatalogFile)&quot;" />
     <Touch Files="$(RimSdkCatalogFile)" />
   </Target>
 </Project>

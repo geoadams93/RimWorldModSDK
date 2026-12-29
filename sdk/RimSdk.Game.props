@@ -22,11 +22,16 @@
     <RimWorldPath Condition="'$(RimWorldPath)' == '' And Exists('$(HOME)/Library/Application Support/Steam/steamapps/common/RimWorld')">$(HOME)/Library/Application Support/Steam/steamapps/common/RimWorld</RimWorldPath>
   </PropertyGroup>
 
+  <!-- RimWorld 1.7+ keeps its assemblies next to the executable: the install folder on Windows and Linux,
+       Contents/MacOS inside the app bundle on macOS (where the bundle also holds Data/ and Mods/).
+       Keep in step with GameLocator.cs. -->
   <PropertyGroup Condition="'$(RimWorldPath)' != ''">
     <RimWorldPath>$([MSBuild]::EnsureTrailingSlash('$(RimWorldPath)'))</RimWorldPath>
-    <RimWorldManagedDir Condition="'$(RimWorldManagedDir)' == '' And Exists('$(RimWorldPath)RimWorldWin64_Data/Managed')">$(RimWorldPath)RimWorldWin64_Data/Managed/</RimWorldManagedDir>
-    <RimWorldManagedDir Condition="'$(RimWorldManagedDir)' == '' And Exists('$(RimWorldPath)RimWorldLinux_Data/Managed')">$(RimWorldPath)RimWorldLinux_Data/Managed/</RimWorldManagedDir>
-    <RimWorldManagedDir Condition="'$(RimWorldManagedDir)' == '' And Exists('$(RimWorldPath)RimWorldMac.app/Contents/Resources/Data/Managed')">$(RimWorldPath)RimWorldMac.app/Contents/Resources/Data/Managed/</RimWorldManagedDir>
+    <RimWorldPath Condition="!Exists('$(RimWorldPath)Data/Core') And Exists('$(RimWorldPath)RimWorldMac.app/Data/Core')">$(RimWorldPath)RimWorldMac.app/</RimWorldPath>
+    <RimWorldManagedDir Condition="'$(RimWorldManagedDir)' == '' And Exists('$(RimWorldPath)UnityStubs.dll')">$(RimWorldPath)</RimWorldManagedDir>
+    <RimWorldManagedDir Condition="'$(RimWorldManagedDir)' == '' And Exists('$(RimWorldPath)Contents/MacOS/UnityStubs.dll')">$(RimWorldPath)Contents/MacOS/</RimWorldManagedDir>
+    <!-- 1.6 and older (Unity). -->
+    <_RimWorldIsUnityBuild Condition="'$(RimWorldManagedDir)' == '' And (Exists('$(RimWorldPath)RimWorldWin64_Data/Managed') Or Exists('$(RimWorldPath)RimWorldLinux_Data/Managed') Or Exists('$(RimWorldPath)Contents/Resources/Data/Managed'))">true</_RimWorldIsUnityBuild>
   </PropertyGroup>
 
   <PropertyGroup>
@@ -35,14 +40,11 @@
     <RimSdkGameMissingMessage>RimWorld was not found (RimWorldPath='$(RimWorldPath)'). Run `dotnet "$(RimSdkToolDll)" setup --game "&lt;path to RimWorld&gt;"` from the SDK root (or ./build.ps1 / ./build.sh), or pass -p:RimWorldPath=... / set the RIMWORLD_PATH environment variable.</RimSdkGameMissingMessage>
   </PropertyGroup>
 
-  <!-- Game assemblies every RimWorld project compiles against. Never copied to the output. -->
+  <!-- Game assemblies every RimWorld project compiles against. Never copied to the output.
+       UnityStubs.dll is the game's own implementation of the UnityEngine API. -->
   <ItemGroup Condition="'$(RimWorldManagedDir)' != ''">
     <RimWorldGameReference Include="$(RimWorldManagedDir)Assembly-CSharp.dll" />
-    <RimWorldGameReference Include="$(RimWorldManagedDir)Assembly-CSharp-firstpass.dll" />
-    <RimWorldGameReference Include="$(RimWorldManagedDir)UnityEngine.dll" />
-    <RimWorldGameReference Include="$(RimWorldManagedDir)UnityEngine.*.dll" />
-    <RimWorldGameReference Include="$(RimWorldManagedDir)Unity.TextMeshPro.dll" Condition="Exists('$(RimWorldManagedDir)Unity.TextMeshPro.dll')" />
-    <RimWorldGameReference Include="$(RimWorldManagedDir)NAudio.dll" Condition="Exists('$(RimWorldManagedDir)NAudio.dll')" />
-    <RimWorldGameReference Include="$(RimWorldManagedDir)NVorbis.dll" Condition="Exists('$(RimWorldManagedDir)NVorbis.dll')" />
+    <RimWorldGameReference Include="$(RimWorldManagedDir)UnityStubs.dll" />
+    <RimWorldGameReference Include="$(RimWorldManagedDir)Waylith.dll" />
   </ItemGroup>
 </Project>

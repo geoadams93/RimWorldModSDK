@@ -1,0 +1,8 @@
+<Project>
+  <!-- Versions shared by the rimsdk tool and mod projects. -->
+  <PropertyGroup>
+    <!-- The version inside the published Harmony mod (brrainz.harmony) for RimWorld 1.7. Players run that one,
+         so don't compile against anything newer. -->
+    <RimSdkHarmonyVersion Condition="'$(RimSdkHarmonyVersion)' == ''">3.0.0-rc.11</RimSdkHarmonyVersion>
+  </PropertyGroup>
+</Project>

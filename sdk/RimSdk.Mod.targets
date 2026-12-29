@@ -24,7 +24,7 @@
     </MSBuild>
 
     <PropertyGroup>
-      <_RimSdkCommand>dotnet "$(RimSdkToolDll)" compile</_RimSdkCommand>
+      <_RimSdkCommand>"$(RimSdkDotnet)" "$(RimSdkToolDll)" compile</_RimSdkCommand>
       <_RimSdkCommand>$(_RimSdkCommand) --project "$(MSBuildProjectDirectory)"</_RimSdkCommand>
       <_RimSdkCommand>$(_RimSdkCommand) --dev "$(TargetPath)"</_RimSdkCommand>
       <_RimSdkCommand>$(_RimSdkCommand) --ship "@(_RimSdkShipAssembly->'%(FullPath)')"</_RimSdkCommand>
@@ -45,7 +45,8 @@
     <Error Condition="'$(_RimSdkExitCode)' != '0' And '$(_RimSdkExitCode)' != '1'" Text="rimsdk failed unexpectedly (exit code $(_RimSdkExitCode)); see the output above." />
   </Target>
 
-  <Target Name="RimSdkClean" AfterTargets="Clean" Condition="'$(RimSdkShipBuild)' != 'true'">
+  <!-- Only the default output folder: a custom RimSdkModDir may hold other things. -->
+  <Target Name="RimSdkClean" AfterTargets="Clean" Condition="'$(RimSdkShipBuild)' != 'true' And $(RimSdkModDir.StartsWith('$(MSBuildProjectDirectory)/dist/'))">
     <RemoveDir Directories="$(RimSdkModDir)" />
   </Target>
 </Project>

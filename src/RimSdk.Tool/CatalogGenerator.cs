@@ -36,7 +36,7 @@ public static class CatalogGenerator
     {
         public string Name = "";
         public string? Label;
-        public string? Dlc; // null = core
+        public string? Dlc; // null = Core; "a,b" needs both, "a|b" either (PackageRequirement.Parse)
         public bool Abstract;
     }
 
@@ -44,7 +44,7 @@ public static class CatalogGenerator
     {
         var defTypes = LoadDefTypes(Path.Combine(managedDir, "Assembly-CSharp.dll"));
         var dataDir = Path.Combine(gamePath, "Data");
-        var version = File.Exists(Path.Combine(gamePath, "Version.txt")) ? File.ReadAllText(Path.Combine(gamePath, "Version.txt")).Trim() : "unknown";
+        var version = GameLocator.Version(gamePath);
 
         var defs = new SortedDictionary<string, SortedDictionary<string, Entry>>(StringComparer.Ordinal);
         var parents = new SortedDictionary<string, SortedDictionary<string, Entry>>(StringComparer.Ordinal);
@@ -68,10 +68,8 @@ public static class CatalogGenerator
                         continue;
                     if (!defTypes.TryGetValue(el.Name, out var typeName))
                         continue;
-                    string? dlc = isCore ? null : packageId;
-                    var mayRequire = el.GetAttribute("MayRequire");
-                    if (!string.IsNullOrEmpty(mayRequire))
-                        dlc = mayRequire.Split(',')[0].Trim();
+                    var requires = new[] { isCore ? "" : packageId, el.GetAttribute("MayRequire"), el.GetAttribute("MayRequireAnyOf").Replace(',', '|') };
+                    var dlc = string.Join(",", requires.Where(r => r.Length > 0)) is { Length: > 0 } r ? r.Replace(" ", "") : null;
                     bool isAbstract = el.GetAttribute("Abstract").Equals("true", StringComparison.OrdinalIgnoreCase);
                     var label = el["label"]?.InnerText;
 
@@ -252,10 +250,9 @@ public static class CatalogGenerator
         return false;
     }
 
-    private static readonly HashSet<string> ReferencedScopes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Assembly-CSharp", "mscorlib", "UnityEngine.CoreModule", "UnityEngine", "System", "System.Core", "netstandard",
-    };
+    /// <summary>Whether RimSdk.dll is compiled against this assembly (sdk/RimSdk.Game.props and the framework).</summary>
+    private static bool IsReferenced(string assembly) =>
+        assembly is "Assembly-CSharp" or "UnityStubs" or "Waylith" || assembly.StartsWith("System.", StringComparison.Ordinal);
 
     private static bool ReferencesRuntimeType(TypeReference r)
     {
@@ -322,7 +319,7 @@ public static class CatalogGenerator
             var d = r.Resolve();
             if (d != null && !IsPublicType(d)) return null;
             var scope = d?.Module.Assembly.Name.Name;
-            if (scope != null && !ReferencedScopes.Contains(scope)) return null;
+            if (scope != null && !IsReferenced(scope)) return null;
         }
         catch (AssemblyResolutionException) { return null; }
         var name = r.FullName.Replace('/', '.');
@@ -444,7 +441,7 @@ public static class CatalogGenerator
         if (!string.IsNullOrWhiteSpace(e.Label)) parts.Add(System.Security.SecurityElement.Escape(e.Label!.Trim()));
         parts.Add("<c>" + System.Security.SecurityElement.Escape(e.Name) + "</c>");
         if (e.Abstract) parts.Add("abstract");
-        parts.Add(e.Dlc == null ? "Core" : "requires " + e.Dlc);
+        parts.Add(e.Dlc == null ? "Core" : "requires " + e.Dlc.Replace(",", " and ").Replace("|", " or "));
         return string.Join(" — ", parts);
     }
 

@@ -24,12 +24,13 @@ namespace RimSdk
         public static DefMeta TryGet(Def def) => def != null && Table.TryGetValue(def, out var m) ? m : null;
 
         public DefOrigin Origin = DefOrigin.Mod;
+        /// <summary>For references: what the def needs, in the catalog's notation (see PackageRequirement.Parse).</summary>
         public string RequiredPackageId;
 
         /// <summary>XML ParentName this def derives from.</summary>
         public string ParentName;
-        /// <summary>Package id of the parent's owner (expansion), if any.</summary>
-        public string ParentPackageId;
+        /// <summary>The expansions the parent needs.</summary>
+        public Engine.PackageRequirement ParentRequires = Engine.PackageRequirement.None;
         /// <summary>The parent's values as loaded by the game (diff baseline). Null when unknown.</summary>
         public Def ParentBaseline;
         /// <summary>The parent's resolved XML node (engine-owned, typed as object to keep System.Xml out of the API).</summary>

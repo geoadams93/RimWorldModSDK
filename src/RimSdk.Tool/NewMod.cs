@@ -24,7 +24,10 @@ public static class NewMod
         var author = opts.TryGetValue("author", out var a) ? a : Environment.UserName;
         var authorId = Regex.Replace(author.ToLowerInvariant(), "[^a-z0-9]", "");
         if (authorId.Length == 0) authorId = "author";
-        var packageId = opts.TryGetValue("package-id", out var p) ? p : $"{authorId}.{name.ToLowerInvariant()}";
+        var packageId = opts.TryGetValue("package-id", out var p) ? p : $"{authorId}.{name.Replace("_", "").ToLowerInvariant()}";
+        // The game's rules (ModMetaData.PackageIdFormatRegex); `dotnet build` checks them again.
+        if (packageId.Length > 60 || !Regex.IsMatch(packageId, @"^[A-Za-z0-9]+(\.[A-Za-z0-9]+)+$") || packageId.Contains("ludeon", StringComparison.OrdinalIgnoreCase))
+            return Program.Fail($"'{packageId}' can't be used as a package id. Pass --package-id with something like yourname.modname: letters, digits and single dots, at least one dot, at most 60 characters, without 'ludeon'.");
 
         // Relative path when the mod lives next to/inside the SDK checkout keeps the project portable.
         var rel = Path.GetRelativePath(output, sdkRoot).Replace('\\', '/');
@@ -35,7 +38,7 @@ public static class NewMod
             ["__MODNAME__"] = name,
             ["__NAMESPACE__"] = name,
             ["__PACKAGEID__"] = packageId,
-            ["__AUTHOR__"] = author,
+            ["__AUTHOR__"] = author.Replace("\\", "\\\\").Replace("\"", "\\\""), // inside a C# string
             ["__SDKROOT__"] = sdkRef,
         };
 

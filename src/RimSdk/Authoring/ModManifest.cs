@@ -47,8 +47,10 @@ namespace RimSdk
         public string ModVersion { get; set; }
 
         /// <summary>
-        /// Game versions the mod supports, e.g. "1.6". Defaults to the version of the RimWorld install
-        /// the mod is built against. Content is packaged into a folder for the build's game version.
+        /// Game versions the mod supports, e.g. "1.7". Defaults to the version of the RimWorld install
+        /// the mod is built against, which is the only one the build makes content for. To support an older
+        /// version too, list it here and keep its finished content in a folder of that name (e.g. 1.6/)
+        /// in the project.
         /// </summary>
         public List<string> SupportedVersions { get; } = new List<string>();
 

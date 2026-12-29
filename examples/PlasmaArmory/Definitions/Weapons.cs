@@ -56,7 +56,7 @@ namespace PlasmaArmory.Definitions
 
             d.weaponTags = List("SpacerGun");
             d.weaponClasses = List(Vanilla.WeaponClass.RangedHeavy);
-            // ThingDef.verbs is private in 1.6: Set_verbs is a generated, typed setter.
+            // ThingDef.verbs is private in the game: Set_verbs is a generated, typed setter.
             d.Set_verbs(List(new VerbProperties
             {
                 verbClass = typeof(Verb_Shoot),

@@ -8,7 +8,7 @@ namespace PlasmaArmory
     {
         public PlasmaArmoryMod(ModContentPack content) : base(content)
         {
-            new Harmony("rimsdk.example.plasmaarmory").PatchAll();
+            new Harmony("rimsdk.example.plasmaarmory").PatchAll(typeof(PlasmaArmoryMod).Assembly);
         }
     }
 

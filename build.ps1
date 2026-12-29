@@ -20,7 +20,7 @@ function Invoke-Step([string]$File, [string[]]$Arguments) {
 }
 
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
-    throw 'The .NET SDK (8 or newer) is required: https://dotnet.microsoft.com/download'
+    throw 'The .NET SDK (10 or newer) is required: https://dotnet.microsoft.com/download'
 }
 
 Write-Host '==> Building the rimsdk tool'

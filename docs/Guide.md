@@ -64,7 +64,9 @@ public sealed class About : ModManifest
 }
 ```
 
-* `SupportedVersions` defaults to the version of the RimWorld you build against.
+* `SupportedVersions` defaults to the version of the RimWorld you build against. To support an older
+  version too, add both versions and put the older one's finished content (`Defs/`, `Assemblies/`, ...) in a
+  folder named after it, e.g. `1.6/`. It is copied as it is, together with the shared `Common/` content.
 * **Harmony** is added as a dependency (and `loadAfter`) automatically when your code references it.
 * Put `Preview.png` and `ModIcon.png` in the project's `About/` folder. They are copied to the mod.
 
@@ -207,7 +209,7 @@ You have three options:
    public static readonly ThingDef PlasmaBattery = Derive(Vanilla.Parents.Thing.MechResourceBase, d => { ... })
        .MayRequire(Dlc.Biotech);
    ```
-3. **Do nothing:** references inside lists automatically get `MayRequire="Ludeon.RimWorld.Biotech"`, so
+3. **Do nothing:** references inside lists automatically get `MayRequire="ludeon.rimworld.biotech"`, so
    they disappear without Biotech. Single-value fields get the same guard plus a warning (RS2006),
    because they'd be null without the expansion.
 
@@ -337,12 +339,16 @@ Other NuGet packages your code references are copied into `Assemblies/`.
 
 ## Textures, sounds and other files
 
-Folders in the project are copied into `Common/`: `Textures/`, `Sounds/`, `Languages/` (merged with
-generated translations) and `AssetBundles/`. `About/` is copied to `About/`.
+Folders in the project are copied into `Common/`: `Textures/`, `Sounds/`, `Strings/`, `Languages/` (merged
+with generated translations), `Shaders/` and `AssetBundles/`. `About/` is copied to `About/`.
+
+Since RimWorld 1.7, shaders are GLSL source files in `Shaders/`, a pair of `X.vert.glsl` and `X.frag.glsl`,
+declared with a `ShaderDef`. RimSdk copies them but doesn't compile them, so test those in the game.
 
 Texture paths in your defs (`texPath`, `uiIconPath`, `*TexPath`, ...) are checked. A path must exist in
 `Textures/` (with `_north/_south/_east` variants for `Graphic_Multi`, or as a folder for
-`Graphic_Random`) or be a path that vanilla defs use. Otherwise you get warning RS2010.
+`Graphic_Random`) or among the game's own textures. Upper and lower case matter, as in the game. Otherwise
+you get warning RS2010.
 
 ## Hand-written XML
 
@@ -351,7 +357,8 @@ For anything RimSdk can't express, drop XML files into the project:
 * `Defs/**/*.xml` is copied to `<version>/Defs/` and loaded by the build-time verification.
 * `Patches/**/*.xml` is copied to `<version>/Patches/` and applied to vanilla at build time.
 
-`DefRefs.Named<T>()` can reference defs declared there. `[DefOf]` fields find them too.
+`DefRefs.Named<T>()` can reference defs declared there. `[DefOf]` fields find them too. A file can't have the
+same name as a generated one (`Defs/Weapons.xml` next to a `Weapons` collection); the build reports that.
 
 ## Building, verifying and deploying
 
@@ -367,7 +374,8 @@ For anything RimSdk can't express, drop XML files into the project:
 7. With `-c Release` or `-p:RimSdkCheckPackage=true`, also runs `rimsdk check` on the packaged folder:
    a fresh headless game loads it as an active mod, from disk, like the real game.
 8. With `-p:Deploy=true`, copies it into `<RimWorld>/Mods/<Mod>`. An existing folder there that holds a
-   different mod is never overwritten.
+   different mod is never overwritten, and its `About/PublishedFileId.txt` (written by the game when you
+   upload the mod to the Workshop) is kept.
 
 Problems are reported in MSBuild's format, so they appear in the IDE's error list, linked to the
 line that declared the def. See [Diagnostics.md](Diagnostics.md).

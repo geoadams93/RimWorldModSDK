@@ -12,12 +12,8 @@ namespace RimSdk.Engine
     /// <summary>Checks that textures and translation keys used by the mod actually exist.</summary>
     internal sealed class ContentChecks
     {
-        private static readonly string[] TextureExtensions = { ".png", ".jpg", ".jpeg", ".psd", ".dds" };
-
         private readonly ModBuilder _b;
         private readonly BuildOptions _o;
-        private HashSet<string> _modTextures;
-        private HashSet<string> _modTextureDirs;
 
         public ContentChecks(ModBuilder builder, BuildOptions options)
         {
@@ -27,32 +23,12 @@ namespace RimSdk.Engine
 
         public void Run()
         {
-            IndexTextures();
             foreach (var md in _b.Defs)
                 CheckTextures(md);
             CheckTranslationKeys();
         }
 
         // ------------------------------------------------------------------ textures
-
-        private void IndexTextures()
-        {
-            _modTextures = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            _modTextureDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var root = Path.Combine(_o.ProjectDir, "Textures");
-            if (!Directory.Exists(root))
-                return;
-            foreach (var file in Directory.GetFiles(root, "*", SearchOption.AllDirectories))
-            {
-                if (!TextureExtensions.Contains(Path.GetExtension(file).ToLowerInvariant()))
-                    continue;
-                var rel = file.Substring(root.Length + 1).Replace('\\', '/');
-                rel = rel.Substring(0, rel.Length - Path.GetExtension(rel).Length);
-                _modTextures.Add(rel);
-                for (var dir = Path.GetDirectoryName(rel)?.Replace('\\', '/'); !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir)?.Replace('\\', '/'))
-                    _modTextureDirs.Add(dir);
-            }
-        }
 
         private void CheckTextures(ModDef md)
         {
@@ -99,17 +75,13 @@ namespace RimSdk.Engine
         private void CheckTexture(string texPath, Type graphicClass, ModDef md, string where)
         {
             var p = texPath.Replace('\\', '/').Trim('/');
-            if (_modTextures.Contains(p) || _modTextureDirs.Contains(p))
-                return;
-            if (_modTextures.Contains(p + "_north") || _modTextures.Contains(p + "_south") || _modTextures.Contains(p + "_east"))
-                return;
-            if (_b.Env.Available && _b.Env.VanillaTexturePaths.Contains(p))
+            if (new[] { p, p + "_north", p + "_south", p + "_east" }.Any(_b.Env.HasTexture))
                 return;
             bool multi = graphicClass != null && graphicClass.Name.StartsWith("Graphic_Multi", StringComparison.Ordinal);
             bool folder = graphicClass != null && (graphicClass.Name.Contains("Random") || graphicClass.Name.Contains("Appearances") || graphicClass.Name.Contains("StackCount") || graphicClass.Name.Contains("Flicker") || graphicClass.Name.Contains("Cluster") || graphicClass.Name.Contains("Indexed"));
             var expected = multi ? $"Textures/{p}_north.png (+ _south, _east)" : folder ? $"a folder Textures/{p}/ with images" : $"Textures/{p}.png";
             _b.Diag.Warning(Codes.TextureMissing,
-                $"{md.Subject}: {where} = \"{texPath}\" was not found. Expected {expected} in the mod project (it is also not a texture path used by vanilla defs).",
+                $"{md.Subject}: {where} = \"{texPath}\" was not found. Expected {expected} in the mod project (upper and lower case matter), and the game has no such texture either.",
                 md.Location);
         }
 
@@ -123,11 +95,8 @@ namespace RimSdk.Engine
                     foreach (var e in english.Entries)
                         defined.Add(e.Key);
             LoadKeyedFolder(Path.Combine(_o.ProjectDir, "Languages", "English", "Keyed"), defined);
-            if (_b.Env.Available)
-                foreach (var dir in Directory.GetDirectories(Path.Combine(_o.GameRoot, "Data")))
-                    LoadKeyedFolder(Path.Combine(dir, "Languages", "English", "Keyed"), defined);
-            else
-                return; // without the vanilla keys we'd report false positives
+            foreach (var dir in Directory.GetDirectories(Path.Combine(_o.GameRoot, "Data")))
+                LoadKeyedFolder(Path.Combine(dir, "Languages", "English", "Keyed"), defined);
 
             var translateMethods = typeof(Translator).GetMethods(BindingFlags.Static | BindingFlags.Public)
                 .Where(m => m.Name == nameof(Translator.Translate) || m.Name == nameof(Translator.TranslateSimple))

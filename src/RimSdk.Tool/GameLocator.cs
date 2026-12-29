@@ -9,32 +9,44 @@ namespace RimSdk.Tool;
 /// <summary>Finds a RimWorld installation (Steam libraries on Windows, Linux, macOS and WSL).</summary>
 public static class GameLocator
 {
-    public static bool IsGameDir(string? dir) =>
-        !string.IsNullOrEmpty(dir) && Directory.Exists(Path.Combine(dir, "Data", "Core")) && ManagedDir(dir) != null;
-
-    public static string? ManagedDir(string gameDir)
+    /// <summary>
+    /// The folder that holds the game's Data/ and Mods/ folders: the install folder on Windows and Linux, the
+    /// app bundle inside it on macOS. Null when <paramref name="dir"/> isn't a RimWorld 1.7+ installation.
+    /// </summary>
+    public static string? Resolve(string? dir)
     {
-        foreach (var rel in new[] { "RimWorldWin64_Data/Managed", "RimWorldLinux_Data/Managed", "RimWorldMac.app/Contents/Resources/Data/Managed" })
-        {
-            var p = Path.Combine(gameDir, rel);
-            if (File.Exists(Path.Combine(p, "Assembly-CSharp.dll")))
-                return p;
-        }
+        if (string.IsNullOrEmpty(dir))
+            return null;
+        foreach (var candidate in new[] { dir, Path.Combine(dir, "RimWorldMac.app") })
+            if (Directory.Exists(Path.Combine(candidate, "Data", "Core")) && ManagedDir(candidate) != null)
+                return Path.TrimEndingDirectorySeparator(Path.GetFullPath(candidate));
         return null;
+    }
+
+    /// <summary>
+    /// Where the game's assemblies are: next to the executable since 1.7. Keep in step with sdk/RimSdk.Game.props.
+    /// </summary>
+    public static string? ManagedDir(string gameDir) =>
+        new[] { gameDir, Path.Combine(gameDir, "Contents", "MacOS") }
+            .FirstOrDefault(d => File.Exists(Path.Combine(d, "Assembly-CSharp.dll")) && File.Exists(Path.Combine(d, "UnityStubs.dll")));
+
+    /// <summary>Whether this is RimWorld 1.6 or older, which ran on Unity and isn't supported any more.</summary>
+    public static bool IsUnityBuild(string dir) =>
+        new[] { "RimWorldWin64_Data", "RimWorldLinux_Data", "Contents/Resources/Data", "RimWorldMac.app/Contents/Resources/Data" }
+            .Any(d => File.Exists(Path.Combine(dir, d, "Managed", "Assembly-CSharp.dll")));
+
+    /// <summary>The full version, e.g. "1.7.5041 rev1065".</summary>
+    public static string Version(string gameDir)
+    {
+        var file = Path.Combine(gameDir, "Version.txt");
+        return File.Exists(file) ? File.ReadAllText(file).Trim() : "unknown";
     }
 
     public static string? Find()
     {
-        var env = Environment.GetEnvironmentVariable("RIMWORLD_PATH");
-        if (IsGameDir(env))
-            return env;
-        foreach (var library in SteamLibraries())
-        {
-            var candidate = Path.Combine(library, "steamapps", "common", "RimWorld");
-            if (IsGameDir(candidate))
-                return candidate;
-        }
-        return null;
+        var candidates = SteamLibraries().Select(l => Path.Combine(l, "steamapps", "common", "RimWorld"))
+            .Prepend(Environment.GetEnvironmentVariable("RIMWORLD_PATH"));
+        return candidates.Select(Resolve).FirstOrDefault(d => d != null);
     }
 
     private static IEnumerable<string> SteamLibraries()

@@ -73,9 +73,11 @@ too, and `csproj`, `About.xml`, `LoadFolders.xml` and the folder layout are gene
 
 ## Requirements
 
-* RimWorld 1.6 (any installation: Steam, GOG, Windows, Linux, macOS), including any expansions you own.
-* The [.NET SDK](https://dotnet.microsoft.com/download) 8 or newer. RimWorld itself doesn't need it.
-* Any C# editor: Visual Studio, Rider or VS Code with C# Dev Kit.
+* RimWorld 1.7 or newer, including any expansions you own. RimWorld 1.6 and older ran on Unity and are
+  not supported. RimSdk is tested with the Windows version of the game; the folder layouts of the Linux
+  and macOS versions are supported but untested.
+* The [.NET SDK](https://dotnet.microsoft.com/download) 10 or newer. RimWorld itself doesn't need it.
+* A C# editor that knows .NET 10: Visual Studio 2026, Rider 2026 or VS Code with C# Dev Kit.
 
 ## Quick start
 
@@ -108,8 +110,9 @@ PlasmaArmory/
     Patches.cs             PatchCollection    -> Patches/Patches.xml
     Strings.cs             TranslationCollection -> Languages/*/Keyed/Strings.xml
   Source/                  your mod's code (comps, Harmony patches, ...) -> Assemblies/PlasmaArmory.dll
-  Textures/  Sounds/  Languages/  About/  AssetBundles/        copied as-is
+  Textures/  Sounds/  Shaders/  Strings/  Languages/  About/  AssetBundles/        copied as-is
   Defs/  Patches/          optional hand-written XML (also verified)
+  1.6/                     optional finished content for an older game version, copied as-is
   dist/PlasmaArmory/       the packaged mod (build output)
 ```
 
@@ -119,8 +122,8 @@ The packaged mod:
 dist/PlasmaArmory/
   About/About.xml, Preview.png
   LoadFolders.xml
-  1.6/Assemblies/PlasmaArmory.dll     (without the Definitions code)
-  1.6/Defs/*.xml   1.6/Patches/*.xml
+  1.7/Assemblies/PlasmaArmory.dll     (without the Definitions code)
+  1.7/Defs/*.xml   1.7/Patches/*.xml
   Common/Textures/...  Common/Languages/...
 ```
 
@@ -166,10 +169,9 @@ Build properties (`-p:Name=value` or in the csproj): `Deploy`, `RimSdkVerify` (d
 ## How it works (one paragraph)
 
 The mod project compiles twice: once with `Definitions/` and a reference to `RimSdk.dll`, and once
-without both. The second DLL is the one that ships. The `rimsdk` tool then starts RimWorld's content
-pipeline **headless**, without Unity. It works on a copy of the game's assemblies in which every Unity
-native method is stubbed out. That lets it load the official content (~13,000 defs in about 2 seconds)
-with the game's own code. It runs your `Definitions` code against the real types and loaded vanilla
+without both. The second DLL is the one that ships. The `rimsdk` tool then runs RimWorld's own,
+unmodified assemblies **headless**: no window, graphics device or sound. That lets it load the official
+content (~15,000 defs in about 2 seconds) with the game's own code. It runs your `Definitions` code against the real types and loaded vanilla
 defs, and writes the XML. It then feeds that XML back through the game's deserializer, cross-reference
 resolver, patch operations and `ConfigErrors()`. Details: **[docs/HowItWorks.md](docs/HowItWorks.md)**.
 Diagnostic codes: **[docs/Diagnostics.md](docs/Diagnostics.md)**.
@@ -181,7 +183,7 @@ build.ps1 / build.sh        bootstrap (tool + setup + library)
 rimsdk / rimsdk.cmd         run the CLI
 sdk/                        MSBuild props/targets imported by mod projects
 src/RimSdk/                 RimSdk.dll: authoring API (Authoring/) + build engine (Engine/)
-src/RimSdk.Tool/            the rimsdk CLI: headless shim, catalog generator, scaffolding, engine host
+src/RimSdk.Tool/            the rimsdk CLI: catalog generator, scaffolding, engine host
 templates/mod/              files for `rimsdk new`
 examples/PlasmaArmory/      complete example mod
 tests/                      integration tests and fixture mods (`dotnet test tests/RimSdk.Tests`)
@@ -189,11 +191,11 @@ tests/                      integration tests and fixture mods (`dotnet test tes
 
 ## Limitations
 
-* RimSdk targets the RimWorld version you build against (one version folder per build). Multi-version
-  mods can still keep older versions' content as hand-written folders.
+* RimSdk targets the RimWorld version you build against. A mod that also supports an older version keeps
+  that version's finished content (defs, assemblies) in a folder of its own, such as `1.6/`.
 * Texture/sound files are copied, not generated; texture paths are checked against your `Textures/`
-  folder and the texture paths vanilla defs use.
+  folder and the game's own textures.
 * A few exotic game types have hand-tuned XML formats. RimSdk infers them from the game's loader code.
   What it can't express is reported as RS2008 and can be written as hand-written XML in `Defs/`.
-* The build-time game is headless: code that needs graphics or audio (textures, materials, sounds)
-  never runs, and messages caused only by that are filtered out.
+* The build-time game never starts a map or draws anything. Your comps, Harmony patches, `Mod` classes and
+  `[StaticConstructorOnStartup]` code don't run, and shaders aren't compiled.

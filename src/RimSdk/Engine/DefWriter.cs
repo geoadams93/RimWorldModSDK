@@ -14,8 +14,8 @@ namespace RimSdk.Engine
     internal struct RefInfo
     {
         public RefKind Kind;
-        /// <summary>Expansion/mod the referenced def requires (lower case), or null.</summary>
-        public string PackageId;
+        /// <summary>The expansions/mods that must be active for the referenced def to exist.</summary>
+        public PackageRequirement Requires;
     }
 
     internal interface IDefClassifier
@@ -35,7 +35,7 @@ namespace RimSdk.Engine
         private readonly Dictionary<Type, object> _fresh = new Dictionary<Type, object>();
         private readonly List<string> _path = new List<string>();
         private readonly HashSet<object> _writing = new HashSet<object>(ReferenceComparer<object>.Instance);
-        private HashSet<string> _available = new HashSet<string>();
+        private PackageRequirement _active = PackageRequirement.None;
         private string _location;
         private string _subject;
         private int _silent;
@@ -47,14 +47,14 @@ namespace RimSdk.Engine
         }
 
         /// <summary>
-        /// Package ids (lower case) guaranteed to be active whenever the def being written is loaded.
-        /// References to other expansions get MayRequire guards.
+        /// Starts a new def or patch. <paramref name="active"/>: what is guaranteed to be active whenever it is
+        /// loaded; references to content that needs more get MayRequire guards.
         /// </summary>
-        public void BeginSubject(string subject, string location, IEnumerable<string> availablePackages)
+        public void BeginSubject(string subject, string location, PackageRequirement active)
         {
             _subject = subject;
             _location = location;
-            _available = new HashSet<string>(availablePackages.Select(p => p.ToLowerInvariant()));
+            _active = active;
             _path.Clear();
         }
 
@@ -291,7 +291,7 @@ namespace RimSdk.Engine
                     }
 
                     // ParseElements
-                    if (changed.Count == 0 && fmt.ValueField != null)
+                    if (changed.Count == 0 && fmt.ValueField != null && fmt.ValueField.GetValue(item) != null)
                     {
                         el.Add(ScalarText(fmt.ValueField, fmt.ValueField.GetValue(item))); // explicit, like vanilla: <Steel>1</Steel>
                         return el;
@@ -380,14 +380,12 @@ namespace RimSdk.Engine
                     break;
                 case RefKind.Vanilla:
                 case RefKind.Mod:
-                    if (info.PackageId != null && !_available.Contains(info.PackageId))
-                    {
-                        el.SetAttributeValue("MayRequire", info.PackageId);
-                        if (!inList)
-                            Warning(Codes.ExpansionContent,
-                                $"{Path()} references '{def.defName}' which requires {Dlc.DisplayName(info.PackageId)}; it will be null when {Dlc.DisplayName(info.PackageId)} is not active. " +
-                                $"Add RequiresDlc({Dlc.CSharp(info.PackageId)}) to your ModManifest, or call .MayRequire({Dlc.CSharp(info.PackageId)}) on this def, to make the dependency explicit.");
-                    }
+                    var missing = info.Requires.Without(_active);
+                    missing.AddGuards(el);
+                    if (!missing.IsEmpty && !inList)
+                        Warning(Codes.ExpansionContent,
+                            $"{Path()} references '{def.defName}' which requires {missing}; it will be null without. " +
+                            $"Add {missing.ManifestCode} to your ModManifest, or call {missing.DefCode} on this def, to make the dependency explicit.");
                     break;
             }
         }

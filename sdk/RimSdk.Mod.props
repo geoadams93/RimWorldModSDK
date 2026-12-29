@@ -14,10 +14,12 @@
   </PropertyGroup>
 
   <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <Import Project="$(MSBuildThisFileDirectory)RimSdk.Versions.props" />
   <Import Project="$(MSBuildThisFileDirectory)RimSdk.Game.props" />
 
   <PropertyGroup>
-    <TargetFramework>net472</TargetFramework>
+    <!-- RimWorld 1.7 runs on .NET 10. -->
+    <TargetFramework>net10.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -25,6 +27,9 @@
     <DebugType>portable</DebugType>
     <Deterministic>true</Deterministic>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <!-- Put the DLLs of NuGet packages next to the mod's own, so that they are packaged too. -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <!-- Folder whose C# is evaluated at build time and never shipped. -->
     <RimSdkDefinitionsFolder Condition="'$(RimSdkDefinitionsFolder)' == ''">Definitions</RimSdkDefinitionsFolder>
     <!-- Where the packaged mod is written. -->
@@ -40,14 +45,17 @@
     <IntermediateOutputPath>$(BaseIntermediateOutputPath)ship/$(Configuration)/</IntermediateOutputPath>
     <OutputPath>bin/ship/$(Configuration)/</OutputPath>
     <DefineConstants>$(DefineConstants);RIMSDK_SHIP</DefineConstants>
+    <!-- The compiler would write this computer's folders and the commit of the surrounding Git repository into the DLL.
+         Players get neither. (',' and '=' are doubled because PathMap uses them as separators.) -->
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/$(IntermediateOutputPath)').Replace(',', ',,').Replace('=', '=='))=./,$(MSBuildProjectDirectory.Replace(',', ',,').Replace('=', '=='))=.</PathMap>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>
     <Reference Include="@(RimWorldGameReference)" Private="false" />
-    <Compile Include="$(RimSdkRoot)sdk/Polyfills.cs" Link="Properties/Polyfills.cs" Visible="false" />
-    <PackageReference Include="Lib.Harmony" Version="2.3.6" ExcludeAssets="runtime" PrivateAssets="all" Condition="'$(RimSdkUseHarmony)' == 'true'" />
+    <PackageReference Include="Lib.Harmony" Version="$(RimSdkHarmonyVersion)" ExcludeAssets="runtime" PrivateAssets="all" Condition="'$(RimSdkUseHarmony)' == 'true'" />
     <!-- Editable content shown in the IDE. -->
-    <None Include="About/**;Textures/**;Sounds/**;Languages/**;Defs/**;Patches/**;AssetBundles/**" />
+    <None Include="About/**;Textures/**;Sounds/**;Languages/**;Defs/**;Patches/**;AssetBundles/**;Shaders/**" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(RimSdkShipBuild)' != 'true'">

@@ -12,22 +12,25 @@ namespace RimSdk.Engine
     /// </summary>
     public static class EngineEntry
     {
-        public static int Run(string[] args, Assembly devAssembly, IDictionary<string, string> sourceMap, TextWriter output)
+        /// <param name="opts">The tool's command line options by name, plus "mode".</param>
+        /// <param name="devAssembly">The mod's development build ("build" mode only).</param>
+        /// <param name="sourceMap">Where the mod's types and fields are declared (SourceMap in the tool).</param>
+        /// <param name="output">Receives the diagnostics and results.</param>
+        /// <returns>0, 1 for problems in the mod, 2 when RimSdk itself failed.</returns>
+        public static int Run(IDictionary<string, string> opts, Assembly devAssembly, IDictionary<string, string> sourceMap, TextWriter output)
         {
-            var opts = Parse(args);
             string Get(string key) => opts.TryGetValue(key, out var v) ? v : null;
-            var mode = Get("mode") ?? "build";
+            var mode = Get("mode");
             var options = new BuildOptions
             {
                 GameRoot = Get("game"),
                 ProjectDir = Get("project"),
                 ShipAssemblyPath = Get("ship"),
                 OutDir = Get("out"),
-                WorkDir = Get("work") ?? Path.Combine(Path.GetTempPath(), "rimsdk"),
+                WorkDir = Get("work") ?? throw new ArgumentException("missing option: work"),
                 DevAssembly = devAssembly,
                 SourceMap = sourceMap ?? new Dictionary<string, string>(),
                 Verify = !opts.ContainsKey("no-verify"),
-                LoadGame = !opts.ContainsKey("no-game"),
                 Verbose = opts.ContainsKey("verbose"),
                 UsesHarmony = opts.ContainsKey("uses-harmony"),
             };
@@ -43,29 +46,13 @@ namespace RimSdk.Engine
                     return builder.Run(output);
                 }
                 case "check":
-                    return PackageCheck.Run(options, Get("mod"), Get("baseline"), output);
+                    return PackageCheck.Run(options, Get("mod"), output);
                 case "selftest":
                     return SelfTest.Run(options, output, int.TryParse(Get("limit"), out var limit) ? limit : int.MaxValue, Get("filter"));
                 default:
                     output.WriteLine($"rimsdk: error RS9002: unknown engine mode '{mode}'");
                     return 2;
             }
-        }
-
-        private static Dictionary<string, string> Parse(string[] args)
-        {
-            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < args.Length; i++)
-            {
-                if (!args[i].StartsWith("--", StringComparison.Ordinal))
-                    continue;
-                var key = args[i].Substring(2);
-                if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
-                    result[key] = args[++i];
-                else
-                    result[key] = "true";
-            }
-            return result;
         }
     }
 }

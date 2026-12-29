@@ -10,7 +10,7 @@ using Xunit;
 
 namespace RimSdk.Tests;
 
-/// <summary>A diagnostic printed by the build in MSBuild's canonical format.</summary>
+/// <summary>A diagnostic printed by the build in MSBuild's canonical format. Line is 0 when it has none.</summary>
 public sealed record BuildDiagnostic(string File, int Line, string Severity, string Code, string Message);
 
 public sealed record BuildResult(int ExitCode, string Output, IReadOnlyList<BuildDiagnostic> Diagnostics);
@@ -31,16 +31,21 @@ public static class TestEnvironment
     /// <summary>RimWorld path from RIMWORLD_PATH or RimSdk.user.props (written by `rimsdk setup`), else null.</summary>
     public static string? GamePath { get; } = FindGame();
 
+    /// <summary>The rimsdk tool (built by `dotnet build` of any mod, or by build.sh / build.ps1).</summary>
+    public static (int ExitCode, string Output) RimSdk(string arguments) =>
+        Run("dotnet", $"\"{Path.Combine(SdkRoot, "artifacts", "tool", "rimsdk.dll")}\" {arguments}", SdkRoot);
+
     private static string? FindGame()
     {
+        static bool IsGame(string? dir) => !string.IsNullOrEmpty(dir) && Directory.Exists(Path.Combine(dir, "Data", "Core"));
         var env = Environment.GetEnvironmentVariable("RIMWORLD_PATH");
-        if (!string.IsNullOrEmpty(env) && Directory.Exists(Path.Combine(env, "Data", "Core")))
+        if (IsGame(env))
             return env;
         var props = Path.Combine(SdkRoot, "RimSdk.user.props");
         if (!File.Exists(props))
             return null;
         var path = XDocument.Load(props).Descendants("RimWorldPath").FirstOrDefault()?.Value;
-        return path != null && Directory.Exists(Path.Combine(path, "Data", "Core")) ? path : null;
+        return IsGame(path) ? path : null;
     }
 
     public static string Fixture(string name) => Path.Combine(SdkRoot, "tests", "Fixtures", name);
@@ -69,13 +74,13 @@ public static class TestEnvironment
         return (process.ExitCode, output.ToString());
     }
 
-    private static readonly Regex DiagnosticLine = new(@"^\s*(?<file>.+?)\((?<line>\d+),\d+\): (?<sev>error|warning) (?<code>RS\d+): (?<msg>.*?)(?: \[[^\]]+\.csproj\])?$", RegexOptions.Multiline);
+    private static readonly Regex DiagnosticLine = new(@"^\s*(?:(?<file>.+?)(?:\((?<line>\d+),\d+\))?)?: (?<sev>error|warning) (?<code>RS\d+): (?<msg>.*?)(?: \[[^\]]+\.csproj\])?$", RegexOptions.Multiline);
 
-    public static BuildResult Build(string projectDir)
+    public static BuildResult Build(string projectDir, string arguments = "")
     {
-        var (exit, output) = Run("dotnet", "build -nologo -v:minimal -p:RimSdkNoWarn=", projectDir);
+        var (exit, output) = Run("dotnet", "build -nologo -v:minimal -p:RimSdkNoWarn= " + arguments, projectDir);
         var diagnostics = DiagnosticLine.Matches(output)
-            .Select(m => new BuildDiagnostic(m.Groups["file"].Value.Trim(), int.Parse(m.Groups["line"].Value), m.Groups["sev"].Value, m.Groups["code"].Value, m.Groups["msg"].Value))
+            .Select(m => new BuildDiagnostic(m.Groups["file"].Value.Trim(), m.Groups["line"].Success ? int.Parse(m.Groups["line"].Value) : 0, m.Groups["sev"].Value, m.Groups["code"].Value, m.Groups["msg"].Value))
             .Distinct()
             .ToList();
         return new BuildResult(exit, output, diagnostics);

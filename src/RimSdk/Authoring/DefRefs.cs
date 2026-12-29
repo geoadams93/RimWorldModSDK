@@ -15,7 +15,7 @@ namespace RimSdk
         /// returns the def as loaded by the (headless) game, so its fields can be read.
         /// </summary>
         /// <param name="defName">The defName.</param>
-        /// <param name="requiredPackageId">Expansion that provides it, or null for Core.</param>
+        /// <param name="requiredPackageId">Expansion that provides it, or null for Core. "a,b" needs both, "a|b" either.</param>
         public static T Vanilla<T>(string defName, string requiredPackageId) where T : Def
         {
             var host = BuildHost.Current;
@@ -67,7 +67,7 @@ namespace RimSdk
         /// <summary>The node's Name attribute.</summary>
         public string Name { get; }
 
-        /// <summary>Expansion that defines the node, or null for Core / unknown.</summary>
+        /// <summary>Expansion that defines the node, or null for Core / unknown. "a,b" needs both, "a|b" either.</summary>
         public string RequiredPackageId { get; }
 
         public override string ToString() => Name;

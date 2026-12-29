@@ -19,7 +19,7 @@ namespace RimSdk.Engine
         private sealed class AllKnown : IDefClassifier
         {
             public GameEnvironment Env;
-            public RefInfo Classify(Def def) => Env.TryGetVanillaPackage(def, out var p) ? new RefInfo { Kind = RefKind.Vanilla, PackageId = p } : new RefInfo { Kind = RefKind.Unknown };
+            public RefInfo Classify(Def def) => Env.TryGetVanilla(def, out var requires) ? new RefInfo { Kind = RefKind.Vanilla, Requires = requires } : new RefInfo { Kind = RefKind.Unknown };
         }
 
         public static int Run(BuildOptions options, TextWriter output, int limit, string filter)
@@ -36,7 +36,16 @@ namespace RimSdk.Engine
             output.WriteLine($"selftest: game {env.GameVersion} loaded in {sw.ElapsedMilliseconds} ms; content: {string.Join(", ", env.LoadedPackages)}");
             diag.Print(output, true);
 
+            // A def that fails to load is missing from everything below, so it has to count as a failure here.
+            var loadProblems = env.LoadLog.Where(m => m.type != LogMessageType.Message).ToList();
+            var notLoaded = loadProblems.Count(m => m.text.StartsWith("Exception loading", StringComparison.Ordinal));
+            var startup = new Dictionary<string, int>();
+            foreach (var m in loadProblems)
+                Count(startup, Normalize(GameEnvironment.FirstLine(m.text)));
+            Print(output, "messages logged while loading the vanilla content", startup, null);
+
             var classifier = new AllKnown { Env = env };
+            var active = new PackageRequirement(env.LoadedPackages, null);
             var writerDiag = new Diagnostics();
             var writer = new DefWriter(writerDiag, classifier);
             var all = LoadedModManager.RunningMods.SelectMany(m => m.AllDefs)
@@ -48,7 +57,7 @@ namespace RimSdk.Engine
             foreach (var def in all)
             {
                 int before = writerDiag.Items.Count;
-                writer.BeginSubject($"{def.GetType().Name} '{def.defName}'", null, env.LoadedPackages);
+                writer.BeginSubject($"{def.GetType().Name} '{def.defName}'", null, active);
                 XElement xml;
                 try { xml = writer.WriteDef(def, null); }
                 catch (Exception ex)
@@ -78,7 +87,7 @@ namespace RimSdk.Engine
                 root.AppendChild(node);
                 Def loaded = null;
                 var log = env.Capture(() => loaded = DirectXmlToObjectNew.DefFromNodeNew(node, null));
-                foreach (var m in log.Where(m => m.type == LogMessageType.Error && !Verifier.IsHeadlessArtifact(m.text)))
+                foreach (var m in log.Where(m => m.type == LogMessageType.Error))
                     Count(loadErrors, Normalize(GameEnvironment.FirstLine(m.text)) + (m.text.Contains("NullReferenceException") ? " @ " + StackHint(m.text) : ""));
                 if (loaded != null)
                     reloaded.Add((def, xml, loaded));
@@ -96,7 +105,7 @@ namespace RimSdk.Engine
             int clean = 0;
             foreach (var (original, xml, loaded) in reloaded)
             {
-                writer.BeginSubject("", null, env.LoadedPackages);
+                writer.BeginSubject("", null, active);
                 var again = writer.WriteDef(loaded, null);
                 var diff = Diff(xml, again, xml.Name.LocalName);
                 if (diff == null)
@@ -118,9 +127,11 @@ namespace RimSdk.Engine
             // defaults ("extra" elements), so a perfect score isn't expected. Crashes and wholesale regressions are failures.
             double ratio = (double)clean / Math.Max(1, all.Count);
             bool crashed = writeFailures.Keys.Any(k => k.StartsWith("exception:", StringComparison.Ordinal));
-            int minimum = int.TryParse(Environment.GetEnvironmentVariable("RIMSDK_SELFTEST_MIN_PERCENT"), out var minPercent) ? minPercent : 85;
-            bool ok = !crashed && ratio * 100 >= minimum;
-            output.WriteLine(ok ? $"selftest: PASS (>= {minimum}% identical, no writer exceptions)" : $"selftest: FAIL (need >= {minimum}% identical and no writer exceptions)");
+            int minimum = int.TryParse(Environment.GetEnvironmentVariable("RIMSDK_SELFTEST_MIN_PERCENT"), out var minPercent) ? minPercent : 95;
+            bool ok = !crashed && notLoaded == 0 && ratio * 100 >= minimum;
+            output.WriteLine(ok
+                ? $"selftest: PASS (>= {minimum}% identical, no writer exceptions, every vanilla def loaded)"
+                : $"selftest: FAIL (need >= {minimum}% identical, no writer exceptions and every vanilla def loaded; {notLoaded} vanilla defs could not be loaded)");
             return ok ? 0 : 1;
         }
 

@@ -1,11 +1,17 @@
 <Project>
+  <PropertyGroup>
+    <!-- The dotnet that runs this build, which need not be the one on the PATH. -->
+    <RimSdkDotnet>$(DOTNET_HOST_PATH)</RimSdkDotnet>
+    <RimSdkDotnet Condition="'$(RimSdkDotnet)' == ''">dotnet</RimSdkDotnet>
+  </PropertyGroup>
+
   <!-- Builds the `rimsdk` tool on demand (only when its sources changed). -->
   <ItemGroup>
-    <_RimSdkToolSources Include="$(RimSdkRoot)src/RimSdk.Tool/**/*.cs;$(RimSdkRoot)src/RimSdk.Tool/*.csproj;$(RimSdkRoot)templates/**/*" Exclude="$(RimSdkRoot)src/RimSdk.Tool/obj/**;$(RimSdkRoot)src/RimSdk.Tool/bin/**" />
+    <_RimSdkToolSources Include="$(RimSdkRoot)src/RimSdk.Tool/**/*.cs;$(RimSdkRoot)src/RimSdk.Tool/*.csproj;$(RimSdkRoot)templates/**/*;$(RimSdkRoot)sdk/RimSdk.Versions.props;$(RimSdkRoot)Directory.Build.props" Exclude="$(RimSdkRoot)src/RimSdk.Tool/obj/**;$(RimSdkRoot)src/RimSdk.Tool/bin/**" />
   </ItemGroup>
 
   <Target Name="RimSdkBuildTool" Inputs="@(_RimSdkToolSources)" Outputs="$(RimSdkToolDll)">
-    <Exec Command="dotnet build &quot;$(RimSdkRoot)src/RimSdk.Tool/RimSdk.Tool.csproj&quot; -c Release -nologo -v:q -p:RimWorldPath=&quot;$(RimWorldPath.TrimEnd('\/'))&quot;" />
+    <Exec Command="&quot;$(RimSdkDotnet)&quot; build &quot;$(RimSdkRoot)src/RimSdk.Tool/RimSdk.Tool.csproj&quot; -c Release -nologo -v:q -p:RimWorldPath=&quot;$(RimWorldPath.TrimEnd('\/'))&quot;" />
     <Touch Files="$(RimSdkToolDll)" />
   </Target>
 </Project>

@@ -1,4 +1,6 @@
 <Project>
+  <Import Project="$(MSBuildThisFileDirectory)sdk/RimSdk.Versions.props" />
+
   <!-- Shared settings for the SDK's own projects (src/ and tests/). Mod projects get
        their settings from sdk/RimSdk.Mod.props instead. -->
   <PropertyGroup>

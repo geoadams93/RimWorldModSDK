@@ -9,4 +9,4 @@ dotnet build -p:Deploy=true   # also copy into RimWorld/Mods
 
 * `Definitions/` – defs, patches, translations and the mod manifest, written in C#.
 * `Source/` – the mod's code.
-* `Textures/`, `Sounds/`, `Languages/`, `About/` – copied into the mod.
+* `Textures/`, `Sounds/`, `Shaders/`, `Languages/`, `About/` – copied into the mod.

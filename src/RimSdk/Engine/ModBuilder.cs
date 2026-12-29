@@ -34,7 +34,6 @@ namespace RimSdk.Engine
         public IDictionary<string, string> SourceMap = new Dictionary<string, string>();
         public bool Verify = true;
         public bool Verbose;
-        public bool LoadGame = true;
         public bool UsesHarmony;
     }
 
@@ -62,7 +61,7 @@ namespace RimSdk.Engine
             _o = options;
         }
 
-        public string VersionFolder => Env?.GameMajorMinor ?? "1.6";
+        public string VersionFolder => Env.GameMajorMinor;
 
         public int Run(TextWriter output)
         {
@@ -70,17 +69,21 @@ namespace RimSdk.Engine
             try
             {
                 Env = new GameEnvironment(Diag);
-                if (_o.LoadGame)
-                    Env.Initialize(_o.GameRoot, _o.WorkDir);
-                else
-                    Diag.Warning(Codes.Environment, "Game loading disabled (--no-game): Derive() starts from defaults and XML is not verified.");
+                Env.Initialize(_o.GameRoot, _o.WorkDir);
+                if (!Env.Available)
+                {
+                    Diag.Print(output, _o.Verbose);
+                    return 1;
+                }
                 if (_o.Verbose)
-                    output.WriteLine($"rimsdk: game environment ready in {sw.ElapsedMilliseconds} ms (available: {Env.Available})");
+                    output.WriteLine($"rimsdk: game environment ready in {sw.ElapsedMilliseconds} ms");
 
                 BuildHost.Current = Env;
                 Writer = new DefWriter(Diag, this);
 
                 LoadManifest();
+                foreach (var m in Env.RegisterMod(_o.DevAssembly, Manifest?.PackageId, _o.ProjectDir).Where(m => m.type != LogMessageType.Message))
+                    Diag.Warning(Codes.TextureMissing, "Loading the project's textures and shaders: the game reports: " + GameEnvironment.FirstLine(m.text));
                 CollectDefs();
                 if (_o.Verbose)
                     output.WriteLine($"rimsdk: declared defs: {string.Join(", ", Defs.Select(d => d.Subject))}");
@@ -91,7 +94,7 @@ namespace RimSdk.Engine
                 WriteTranslations();
                 CheckDefOfs();
                 new ContentChecks(this, _o).Run();
-                if (_o.Verify && Env.Available && !Diag.HasErrors)
+                if (_o.Verify && !Diag.HasErrors)
                     new Verifier(this, _o).Run();
                 if (!Diag.HasErrors)
                     new Packager(this, _o).Write();
@@ -152,8 +155,8 @@ namespace RimSdk.Engine
                 Diag.Error(Codes.ManifestValue, "ModManifest.PackageId is required, e.g. \"yourname.modname\".", loc);
             else if (!PackageIdRegex.IsMatch(Manifest.PackageId))
                 Diag.Error(Codes.ManifestValue, $"PackageId '{Manifest.PackageId}' is invalid: use letters, digits and single dots, include at least one dot, max 60 characters (e.g. \"yourname.modname\").", loc);
-            else if (Manifest.PackageId.StartsWith("ludeon.", StringComparison.OrdinalIgnoreCase))
-                Diag.Error(Codes.ManifestValue, "PackageId must not start with 'ludeon.' (reserved for official content).", loc);
+            else if (Manifest.PackageId.Contains(ModContentPack.LudeonPackageIdAuthor, StringComparison.OrdinalIgnoreCase))
+                Diag.Error(Codes.ManifestValue, "PackageId must not contain 'ludeon' (reserved for official content).", loc);
             if (string.IsNullOrWhiteSpace(Manifest.Name))
                 Diag.Error(Codes.ManifestValue, "ModManifest.Name is required.", loc);
             if (string.IsNullOrWhiteSpace(Manifest.Author) && Manifest.Authors.Count == 0)
@@ -166,7 +169,7 @@ namespace RimSdk.Engine
                 Diag.Warning(Codes.ManifestValue, $"SupportedVersions does not include {VersionFolder}, the version this build targets.", loc);
             foreach (var dlc in Manifest.RequiredDlcs)
             {
-                if (Env.Available && !Env.LoadedPackages.Contains(dlc.ToLowerInvariant()))
+                if (!Env.LoadedPackages.Contains(dlc.ToLowerInvariant()))
                     Diag.Warning(Codes.ManifestValue, $"Required expansion {dlc} is not installed; its content cannot be checked.", loc);
             }
             if (_o.UsesHarmony && !Manifest.Dependencies.Any(d => d.PackageId.Equals(KnownMods.Harmony.PackageId, StringComparison.OrdinalIgnoreCase)))
@@ -181,17 +184,12 @@ namespace RimSdk.Engine
             }
         }
 
-        /// <summary>Package ids (lower case) that are always active when a def with this meta loads.</summary>
-        public IEnumerable<string> AvailablePackages(DefMeta meta)
+        /// <summary>What is always active when a def with this meta loads.</summary>
+        public PackageRequirement ActivePackages(DefMeta meta)
         {
-            yield return "ludeon.rimworld";
-            if (Manifest != null)
-            {
-                foreach (var d in Manifest.RequiredDlcs) yield return d.ToLowerInvariant();
-                foreach (var d in Manifest.Dependencies) yield return d.PackageId.ToLowerInvariant();
-            }
-            if (meta != null)
-                foreach (var p in meta.MayRequire) yield return p.ToLowerInvariant();
+            var manifest = Manifest == null ? PackageRequirement.None
+                : new PackageRequirement(Manifest.RequiredDlcs.Concat(Manifest.Dependencies.Select(d => d.PackageId)), null);
+            return meta == null ? manifest : manifest.And(new PackageRequirement(meta.MayRequire, meta.MayRequireAnyOf));
         }
 
         private void CollectDefs()
@@ -274,7 +272,7 @@ namespace RimSdk.Engine
                 Diag.Error(Codes.UnregisteredDef, $"{subject} is a reference to the {meta.Origin.ToString().ToLowerInvariant()} def '{def.defName}', not a new def. Use Derive(...) or new {def.GetType().Name} {{ ... }} to declare a def.", location);
                 return;
             }
-            if (Env.TryGetVanillaPackage(def, out _))
+            if (Env.TryGetVanilla(def, out _))
             {
                 Diag.Error(Codes.UnregisteredDef, $"{subject} is the vanilla def '{def.defName}' itself. Modify vanilla defs with a PatchCollection instead.", location);
                 return;
@@ -329,22 +327,20 @@ namespace RimSdk.Engine
                 else if (char.IsDigit(d.Def.defName[0]))
                     Diag.Warning(Codes.InvalidDefName, $"{d.Subject}: defNames starting with a digit cannot be used as XML element names (stats, costs, ...).", d.Location);
 
-                if (Env.Available)
-                {
-                    var dbType = DefWriter.DatabaseType(d.Def.GetType());
-                    var vanilla = GenDefDatabase.GetDefSilentFail(dbType, d.Def.defName, false);
-                    if (vanilla != null && Env.TryGetVanillaPackage(vanilla, out _))
-                        Diag.Warning(Codes.OverridesVanilla, $"{d.Subject} has the same defName as a vanilla {dbType.Name} and will replace it. Use a unique defName (or a PatchCollection to modify the vanilla def).", d.Location);
-                }
+                var dbType = DefWriter.DatabaseType(d.Def.GetType());
+                var vanilla = GenDefDatabase.GetDefSilentFail(dbType, d.Def.defName, false);
+                if (vanilla != null && Env.TryGetVanilla(vanilla, out _))
+                    Diag.Warning(Codes.OverridesVanilla, $"{d.Subject} has the same defName as a vanilla {dbType.Name} and will replace it. Use a unique defName (or a PatchCollection to modify the vanilla def).", d.Location);
 
                 var meta = d.Meta;
                 if (meta.ParentName != null)
                 {
-                    if (meta.ParentPackageId != null && !AvailablePackages(meta).Contains(meta.ParentPackageId))
+                    var missing = meta.ParentRequires.Without(ActivePackages(meta));
+                    if (!missing.IsEmpty)
                         Diag.Error(Codes.ExpansionContent,
-                            $"{d.Subject} derives from '{meta.ParentName}', which requires {Dlc.DisplayName(meta.ParentPackageId)}. Add RequiresDlc({Dlc.CSharp(meta.ParentPackageId)}) to the ModManifest or call .MayRequire({Dlc.CSharp(meta.ParentPackageId)}) on the def.",
+                            $"{d.Subject} derives from '{meta.ParentName}', which requires {missing}. Add {missing.ManifestCode} to the ModManifest or call {missing.DefCode} on the def.",
                             d.Location);
-                    if (meta.ParentBaseline == null && Env.Available && !Env.HasNamedNode(meta.ParentName))
+                    if (meta.ParentBaseline == null && !Env.HasNamedNode(meta.ParentName))
                         Diag.Warning(Codes.ParentNotFound,
                             $"{d.Subject}: parent '{meta.ParentName}' is not part of the official content, so its values are unknown at build time; fields equal to the type's defaults will not override it.",
                             d.Location);
@@ -362,7 +358,7 @@ namespace RimSdk.Engine
         {
             foreach (var d in Defs)
             {
-                Writer.BeginSubject(d.Subject, d.Location, AvailablePackages(d.Meta));
+                Writer.BeginSubject(d.Subject, d.Location, ActivePackages(d.Meta));
                 d.Xml = Writer.WriteDef(d.Def, d.Meta);
                 if (!DefFiles.TryGetValue(d.FileName, out var doc))
                     DefFiles[d.FileName] = doc = new XDocument(new XDeclaration("1.0", "utf-8", null), new XElement("Defs"));
@@ -440,8 +436,9 @@ namespace RimSdk.Engine
                     if (!typeof(Def).IsAssignableFrom(field.FieldType))
                         continue;
                     var loc = FieldLocation(field);
-                    var mayRequire = field.GetCustomAttributes().OfType<MayRequireAttribute>().Select(a => a.modId).FirstOrDefault()
-                                     ?? field.GetCustomAttributes().OfType<MayRequireAnyOfAttribute>().Select(_ => "*").FirstOrDefault();
+                    var guards = new PackageRequirement(
+                        field.GetCustomAttributes().OfType<MayRequireAttribute>().Select(a => a.modId),
+                        field.GetCustomAttributes().OfType<MayRequireAnyOfAttribute>().SelectMany(a => a.modIds));
                     if (Defs.Any(d => d.Def.defName == field.Name && field.FieldType.IsInstanceOfType(d.Def)))
                         continue;
                     if (raw.Contains((XmlTypeInfo.XmlTypeName(field.FieldType), field.Name)) || raw.Contains((field.FieldType.FullName, field.Name)))
@@ -452,16 +449,14 @@ namespace RimSdk.Engine
                         Diag.Error(Codes.DefOfMismatch, $"[DefOf] {type.Name}.{field.Name} is a {field.FieldType.Name}, but the mod's '{field.Name}' is a {sameName.Def.GetType().Name}. Change the field type.", loc);
                         continue;
                     }
-                    if (!Env.Available)
-                        continue;
                     var vanilla = GenDefDatabase.GetDefSilentFail(field.FieldType, field.Name, false);
                     if (vanilla == null)
                     {
                         Diag.Error(Codes.DefOfMismatch, $"[DefOf] {type.Name}.{field.Name}: no {field.FieldType.Name} named '{field.Name}' is declared by this mod or by the game. The game will log an error and leave the field null.", loc);
                         continue;
                     }
-                    if (Env.TryGetVanillaPackage(vanilla, out var pkg) && pkg != null && mayRequire == null && !AvailablePackages(null).Contains(pkg))
-                        Diag.Warning(Codes.DefOfMismatch, $"[DefOf] {type.Name}.{field.Name} is {Dlc.DisplayName(pkg)} content; add {(Dlc.CSharp(pkg).StartsWith("Dlc.") ? "[MayRequire" + Dlc.DisplayName(pkg) + "]" : "[MayRequire(\"" + pkg + "\")]")} to the field or RequiresDlc({Dlc.CSharp(pkg)}) to the ModManifest.", loc);
+                    if (Env.TryGetVanilla(vanilla, out var requires) && requires.Without(ActivePackages(null).And(guards)) is { IsEmpty: false } missing)
+                        Diag.Warning(Codes.DefOfMismatch, $"[DefOf] {type.Name}.{field.Name} requires {missing}; add {missing.FieldCode} to the field or {missing.ManifestCode} to the ModManifest.", loc);
                 }
             }
         }
@@ -471,15 +466,13 @@ namespace RimSdk.Engine
         public RefInfo Classify(Def def)
         {
             if (_byRef.TryGetValue(def, out var md))
-                return new RefInfo { Kind = RefKind.Mod, PackageId = md.Meta.MayRequire.Count == 1 ? md.Meta.MayRequire[0].ToLowerInvariant() : null };
-            if (Env.TryGetVanillaPackage(def, out var pkg))
-                return new RefInfo { Kind = RefKind.Vanilla, PackageId = pkg };
+                return new RefInfo { Kind = RefKind.Mod, Requires = new PackageRequirement(md.Meta.MayRequire, md.Meta.MayRequireAnyOf) };
+            if (Env.TryGetVanilla(def, out var requires))
+                return new RefInfo { Kind = RefKind.Vanilla, Requires = requires };
             var meta = DefMeta.TryGet(def);
             if (meta != null && meta.Origin == DefOrigin.Vanilla)
-                return new RefInfo { Kind = RefKind.Vanilla, PackageId = meta.RequiredPackageId?.ToLowerInvariant() };
-            if (meta != null && meta.Origin == DefOrigin.External)
-                return new RefInfo { Kind = RefKind.External };
-            return new RefInfo { Kind = RefKind.Unknown };
+                return new RefInfo { Kind = RefKind.Vanilla, Requires = PackageRequirement.Parse(meta.RequiredPackageId) };
+            return new RefInfo { Kind = meta?.Origin == DefOrigin.External ? RefKind.External : RefKind.Unknown, Requires = PackageRequirement.None };
         }
 
         public ModDef FindModDef(Def def) => def != null && _byRef.TryGetValue(def, out var md) ? md : null;

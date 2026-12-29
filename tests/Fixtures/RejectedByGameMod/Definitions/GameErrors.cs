@@ -24,6 +24,7 @@ namespace RejectedByGameMod.Definitions
         {
             patches.RawXml("<Operation Class=\"PatchOperationReplace\"><xpath>Defs/ThingDef[defName=\"NoSuchDef\"]/label</xpath><value><label>x</label></value></Operation>"); // expect: RS4001
             patches.Def(Vanilla.Thing.Steel).Set(d => d.stackLimit, 200);
+            patches.Def(Vanilla.Thing.WoodLog).Set(d => d.minifiedDef, DefRefs.Named<ThingDef>("NoSuchDef")); // expect: RS4001
         }
     }
 }

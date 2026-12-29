@@ -4,8 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.Serialization;
-using System.Threading;
+using System.Runtime.CompilerServices;
 using System.Xml;
 using RimWorld;
 using Verse;
@@ -13,8 +12,9 @@ using Verse;
 namespace RimSdk.Engine
 {
     /// <summary>
-    /// Runs RimWorld's own content pipeline without Unity: discovers the official content, loads and
+    /// Runs RimWorld's own content pipeline without a window: discovers the official content, loads and
     /// patches its XML, resolves inheritance, deserializes every vanilla def and cross references them.
+    /// Follows the order of the game's PlayDataLoader.DoPlayLoad and LoadedModManager.LoadAllActiveMods.
     /// The result powers <see cref="Vanilla"/> references, <c>Derive()</c> and verification of the mod's
     /// generated XML with the game's real loader.
     /// </summary>
@@ -23,9 +23,12 @@ namespace RimSdk.Engine
         private const BindingFlags AnyStatic = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
         private const BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
+        /// <summary>Troubleshooting aid (docs/Diagnostics.md): print what the headless game activated and logged.</summary>
+        private static readonly bool Debug = Environment.GetEnvironmentVariable("RIMSDK_DEBUG") == "1";
+
         private readonly Dictionary<string, List<XmlNode>> _namedNodes = new Dictionary<string, List<XmlNode>>(StringComparer.Ordinal);
-        private readonly Dictionary<XmlNode, string> _nodePackage = new Dictionary<XmlNode, string>();
-        private readonly Dictionary<Def, string> _vanillaDefs = new Dictionary<Def, string>(ReferenceComparer<Def>.Instance);
+        private readonly Dictionary<XmlNode, PackageRequirement> _nodeRequires = new Dictionary<XmlNode, PackageRequirement>();
+        private readonly Dictionary<Def, PackageRequirement> _vanillaDefs = new Dictionary<Def, PackageRequirement>(ReferenceComparer<Def>.Instance);
         private readonly Diagnostics _diag;
 
         public GameEnvironment(Diagnostics diag)
@@ -38,17 +41,21 @@ namespace RimSdk.Engine
         /// <summary>Folder to use as the game's "Mods" folder (default: an empty one). Used by <c>rimsdk check</c>.</summary>
         public string ModsFolder { get; set; }
 
+        /// <summary>
+        /// Run the rest of the game's startup too: ResolveReferences on every def, icons and other graphics.
+        /// Off for builds, where vanilla defs should stay as their XML describes them. On for <c>rimsdk check</c>.
+        /// </summary>
+        public bool FullStartup { get; set; }
+
         /// <summary>Package ids of non-official mods to activate (after the official content).</summary>
         public List<string> ExtraActiveMods { get; } = new List<string>();
         public string GameVersion { get; private set; }
-        /// <summary>Major.minor of the game, e.g. "1.6".</summary>
+        /// <summary>Major.minor of the game, e.g. "1.7".</summary>
         public string GameMajorMinor { get; private set; }
         /// <summary>Lower-case package ids of the official content that was loaded.</summary>
         public List<string> LoadedPackages { get; } = new List<string>();
         /// <summary>The unified vanilla XML after vanilla patches, before inheritance/deserialization. Used to test mod patches.</summary>
         public XmlDocument VanillaXml { get; private set; }
-        /// <summary>Every texture path referenced by vanilla defs (used to tell vanilla textures from typos).</summary>
-        public HashSet<string> VanillaTexturePaths { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         /// <summary>Everything the game logged while starting up and loading content.</summary>
         public List<LogMessage> LoadLog { get; private set; } = new List<LogMessage>();
 
@@ -80,10 +87,12 @@ namespace RimSdk.Engine
             }
             catch (Exception ex)
             {
-                _diag.Warning(Codes.Environment,
-                    "Could not start the headless game environment; vanilla parents cannot be loaded and the generated XML is not verified with the game's loader. " +
-                    "Reason: " + ex.GetBaseException().Message);
+                _diag.Error(Codes.Environment,
+                    $"Could not start RimWorld {GameVersion} without a window, which every build needs. This RimSdk may not support that game version yet. " +
+                    $"Reason: {ex.GetBaseException().Message} (more with -p:RimSdkVerbose=true)");
                 _diag.Info(Codes.Environment, ex.ToString());
+                foreach (var m in Log.Messages)
+                    _diag.Info(Codes.Environment, $"Logged by the game before that: {m.type}: {m.text}");
             }
         }
 
@@ -95,24 +104,22 @@ namespace RimSdk.Engine
 
         private void Boot(string gameRoot, string workDir)
         {
-            var dataPath = new[] { "RimWorldWin64_Data", "RimWorldLinux_Data", "RimWorldMac.app/Contents/Resources/Data" }
-                .Select(d => Path.Combine(gameRoot, d)).FirstOrDefault(Directory.Exists) ?? Path.Combine(gameRoot, "RimWorldWin64_Data");
             var saveData = Path.Combine(workDir, "SaveData");
             var emptyMods = ModsFolder ?? Path.Combine(workDir, "Mods");
+            // The engine's texture cache is only finished on a clean exit of the game, so don't reuse one.
+            var textureCache = Path.Combine(saveData, "TextureCache");
+            if (Directory.Exists(textureCache))
+                Directory.Delete(textureCache, true);
             Directory.CreateDirectory(Path.Combine(saveData, "Config"));
             Directory.CreateDirectory(emptyMods);
 
-            SetStatic(typeof(UnityData), "dataPath", dataPath);
-            SetStatic(typeof(UnityData), "persistentDataPath", saveData);
-            SetStatic(typeof(UnityData), "isEditor", false);
-            SetStatic(typeof(UnityData), "platform", UnityEngine.RuntimePlatform.WindowsPlayer);
-            SetStatic(typeof(UnityData), "mainThreadId", Thread.CurrentThread.ManagedThreadId);
-            SetStatic(typeof(UnityData), "initialized", true);
+            // Set before any game code runs: the game creates these folders when it can't find them, and it must
+            // never write to the real installation or the player's own save folder.
             SetStatic(typeof(GenFilePaths), "saveDataPath", saveData);
-            // Point the "Mods" folder at an empty directory: only official content is loaded.
             SetStatic(typeof(GenFilePaths), "modsFolderPath", emptyMods);
             SetStatic(typeof(GenFilePaths), "officialModsFolderPath", Path.Combine(gameRoot, "Data"));
-            SetStatic(typeof(Prefs), "data", new PrefsData());
+            HeadlessRuntime.Start(gameRoot, saveData, workDir);
+            SetStatic(typeof(Prefs), "data", new PrefsData { langFolderName = LanguageDatabase.DefaultLangFolderName });
             ResetLog();
 
             // Activate Core + every installed expansion.
@@ -128,8 +135,7 @@ namespace RimSdk.Engine
                 if (!string.IsNullOrEmpty(id))
                     official.Add(id);
             }
-            string[] order = { "ludeon.rimworld", "ludeon.rimworld.royalty", "ludeon.rimworld.ideology", "ludeon.rimworld.biotech", "ludeon.rimworld.anomaly", "ludeon.rimworld.odyssey" };
-            official = official.OrderBy(p => { int i = Array.IndexOf(order, p); return i < 0 ? 100 : i; }).ToList();
+            official = official.OrderBy(p => { int i = Array.IndexOf(ModContentPack.ProductPackageIDs, p); return i < 0 ? int.MaxValue : i; }).ToList();
             var config = new XmlDocument();
             var root = config.AppendChild(config.CreateElement("ModsConfigData"));
             root.AppendChild(config.CreateElement("version")).InnerText = GameVersion ?? "";
@@ -147,13 +153,10 @@ namespace RimSdk.Engine
 
             ModLister.EnsureInit();
             LoadedModManager.InitializeMods();
-            if (Environment.GetEnvironmentVariable("RIMSDK_DEBUG") == "1")
+            if (Debug)
             {
-                // Troubleshooting aid (docs/Diagnostics.md): what the headless game found and activated.
                 Console.WriteLine($"[rimsdk debug] installed: {string.Join(", ", ModLister.AllInstalledMods.Select(m => m.PackageId + (m.Active ? " (active)" : "")))}");
                 Console.WriteLine($"[rimsdk debug] running: {string.Join(", ", LoadedModManager.RunningMods.Select(m => m.PackageId))}");
-                foreach (var m in Log.Messages)
-                    Console.WriteLine($"[rimsdk debug] {m.type}: {FirstLine(m.text)}");
             }
             foreach (var mod in LoadedModManager.RunningMods)
                 LoadedPackages.Add(mod.PackageId.ToLowerInvariant());
@@ -161,23 +164,40 @@ namespace RimSdk.Engine
 
         private void LoadVanilla()
         {
-            // Non-official mods (rimsdk check): load their assemblies like the game does, so Class="..."
-            // attributes and custom patch operations resolve.
-            foreach (var mod in LoadedModManager.RunningMods.Where(m => !m.IsOfficialMod))
-                mod.assemblies.ReloadAll();
+            // While the game loads, work queued with ExecuteWhenFinished (graphics lookups mostly) waits until every
+            // def exists. Without its loading screen it would run at once, so hold it back the same way. It relies on
+            // ResolveReferences, so without FullStartup it stays queued and never runs.
+            SetStatic(typeof(LongEventHandler), "executingToExecuteWhenFinished", true);
+
+            ShaderDefRegistry.RegisterShaderDirectories();
+            Waylith.Rendering.Texture2D.BeginDeferredLoading();
+            foreach (var mod in LoadedModManager.RunningMods)
+            {
+                if (FullStartup)
+                    typeof(ModContentPack).GetMethod("ReloadContentInt", AnyInstance).Invoke(mod, new object[] { false });
+                else
+                    mod.GetContentHolder<UnityEngine.Texture2D>().ReloadAll();
+                // Non-official mods (rimsdk check): Class="..." attributes and custom patch operations need their code.
+                if (!mod.IsOfficialMod)
+                    mod.assemblies.ReloadAll();
+            }
             GenTypes.ClearCache();
+
             var xmls = LoadedModManager.LoadModXML();
             var assetLookup = new Dictionary<XmlNode, LoadableXmlAsset>();
             var doc = LoadedModManager.CombineIntoUnifiedXML(xmls, assetLookup);
             LoadedModManager.ApplyPatches(doc, assetLookup);
             VanillaXml = (XmlDocument)doc.CloneNode(true);
 
+            var requiresByName = new Dictionary<(string Element, string DefName), PackageRequirement>();
             foreach (XmlNode node in doc.DocumentElement.ChildNodes)
             {
                 if (!(node is XmlElement el))
                     continue;
-                var package = assetLookup.TryGetValue(node, out var asset) ? asset?.mod?.PackageId?.ToLowerInvariant() : null;
-                _nodePackage[node] = package;
+                var requires = PackageRequirement.OfNode(assetLookup.TryGetValue(node, out var asset) ? asset?.mod?.PackageId : null, el);
+                _nodeRequires[node] = requires;
+                if (el["defName"] is { } defName)
+                    requiresByName[(el.Name, defName.InnerText.Trim())] = requires;
                 var name = el.GetAttribute("Name");
                 if (!string.IsNullOrEmpty(name))
                 {
@@ -185,71 +205,91 @@ namespace RimSdk.Engine
                         _namedNodes[name] = list = new List<XmlNode>();
                     list.Add(node);
                 }
-                CollectTexturePaths(el);
             }
 
             LoadedModManager.ParseAndProcessXML(doc, assetLookup);
+            LanguageDatabase.InitAllMetadata();
             foreach (var defType in typeof(Def).AllSubclasses())
                 GenGeneric.InvokeStaticMethodOnGenericType(typeof(DefDatabase<>), defType, "AddAllInMods");
             DirectXmlCrossRefLoader.ResolveAllWantedCrossReferences(FailMode.Silent);
+            DefOfHelper.RebindAllDefOfs(earlyTryMode: true);
+            ColoredText.ResetStaticData();
+            // Meat, corpses, blueprints, techprints, ...: defs that exist in the game but in no XML file.
+            DefGenerator.GenerateImpliedDefs_PreResolve();
+            DirectXmlCrossRefLoader.ResolveAllWantedCrossReferences(FailMode.LogErrors);
             DirectXmlCrossRefLoader.Clear();
-            try { DefOfHelper.RebindAllDefOfs(earlyTryMode: true); }
-            catch (Exception) { /* best effort; only used by game code invoked during verification */ }
+            DefOfHelper.RebindAllDefOfs(earlyTryMode: false);
+            if (FullStartup)
+                FinishStartup();
+            else
+                ShaderDefRegistry.RegisterAll();
 
-            foreach (var mod in LoadedModManager.RunningMods.Where(m => m.IsOfficialMod))
+            foreach (var defType in typeof(Def).AllSubclasses())
             {
-                var package = mod.PackageId.ToLowerInvariant();
-                foreach (var def in mod.AllDefs)
-                    _vanillaDefs[def] = package == "ludeon.rimworld" ? null : package;
+                foreach (var def in GenDefDatabase.GetAllDefsInDatabaseForDef(defType))
+                {
+                    // Implied defs can lack a content pack; those are made from Core's rules.
+                    if (def.modContentPack == null || def.modContentPack.IsOfficialMod)
+                        _vanillaDefs[def] = requiresByName.TryGetValue((XmlTypeInfo.XmlTypeName(def.GetType()), def.defName), out var requires)
+                            ? requires : new PackageRequirement(new[] { def.modContentPack?.PackageId }, null);
+                }
             }
             LoadLog = Log.Messages.ToList();
             ResetLog();
+            if (Debug)
+                foreach (var m in LoadLog)
+                    Console.WriteLine($"[rimsdk debug] {m.type}: {m.text}");
         }
 
-        private void CollectTexturePaths(XmlElement el)
+        private static void FinishStartup()
         {
-            foreach (XmlNode child in el.ChildNodes)
-            {
-                if (!(child is XmlElement c))
-                    continue;
-                if (c.Name.EndsWith("texPath", StringComparison.OrdinalIgnoreCase) || c.Name.EndsWith("IconPath", StringComparison.OrdinalIgnoreCase) || c.Name == "texture")
-                {
-                    if (c.ChildNodes.Count == 1 && c.FirstChild is XmlText)
-                        VanillaTexturePaths.Add(c.InnerText.Trim());
-                }
-                CollectTexturePaths(c);
-            }
+            void PlayDataLoaderStep(string name) =>
+                (typeof(PlayDataLoader).GetMethod(name, AnyStatic) ?? throw new MissingMethodException(nameof(PlayDataLoader), name)).Invoke(null, null);
+            void ResolveAll(Type defType) =>
+                GenGeneric.InvokeStaticMethodOnGenericType(typeof(DefDatabase<>), defType, "ResolveAllReferences", true, false);
+
+            PlayDataLoaderStep("ResetStaticDataPre");
+            var first = new[] { typeof(ThingCategoryDef), typeof(RecipeDef) };
+            foreach (var defType in first.Concat(typeof(Def).AllSubclasses().Except(first).Where(t => t != typeof(ThingDef))).Append(typeof(ThingDef)))
+                ResolveAll(defType);
+            ShaderDefRegistry.RegisterAll();
+            DefGenerator.GenerateImpliedDefs_PostResolve();
+            PlayDataLoaderStep("ResetStaticDataPost");
+
+            SetStatic(typeof(LongEventHandler), "executingToExecuteWhenFinished", false);
+            LongEventHandler.ForceExecuteToExecuteWhenFinished();
         }
 
         // ------------------------------------------------------------------ queries
 
-        /// <summary>Whether this object is a def loaded from official content; package is null for Core.</summary>
-        public bool TryGetVanillaPackage(Def def, out string package) => _vanillaDefs.TryGetValue(def, out package);
+        /// <summary>Whether this object is a def loaded from official content, and what it needs to exist.</summary>
+        public bool TryGetVanilla(Def def, out PackageRequirement requires) => _vanillaDefs.TryGetValue(def, out requires);
 
         public bool HasNamedNode(string name) => _namedNodes.ContainsKey(name);
 
+        /// <summary>Whether the game or the mod being built has a texture at this path, or a folder of textures.</summary>
+        public bool HasTexture(string path) =>
+            ContentFinder<UnityEngine.Texture2D>.Get(path, reportFailure: false) != null || ContentFinder<UnityEngine.Texture2D>.GetAllInFolder(path).Any();
+
         public Def ResolveVanilla(Type defType, string defName, string requiredPackageId)
         {
-            if (Available)
-            {
-                var def = GenDefDatabase.GetDefSilentFail(defType, defName, false);
-                if (def != null && defType.IsInstanceOfType(def))
-                    return def;
-            }
+            var def = GenDefDatabase.GetDefSilentFail(defType, defName, false);
+            if (def != null && defType.IsInstanceOfType(def))
+                return def;
             var stub = (Def)typeof(DefRefs).GetMethod(nameof(DefRefs.Stub), AnyStatic).MakeGenericMethod(defType)
-                .Invoke(null, new object[] { defName, DefOrigin.Vanilla, requiredPackageId?.ToLowerInvariant() });
+                .Invoke(null, new object[] { defName, DefOrigin.Vanilla, requiredPackageId });
             return stub;
         }
 
         public Def Derive(Type defType, string parentName, string parentPackageId)
         {
-            if (!Available || !_namedNodes.TryGetValue(parentName, out var nodes))
+            if (!_namedNodes.TryGetValue(parentName, out var nodes))
             {
-                // Unknown parent (another mod's) or no game: start from defaults.
+                // Unknown parent (another mod's): start from defaults.
                 var def = (Def)Activator.CreateInstance(defType, true);
                 var m = DefMeta.Of(def);
                 m.ParentName = parentName;
-                m.ParentPackageId = parentPackageId?.ToLowerInvariant();
+                m.ParentRequires = PackageRequirement.Parse(parentPackageId);
                 return def;
             }
 
@@ -265,7 +305,7 @@ namespace RimSdk.Engine
             u.defName = Def.DefaultDefName;
             var meta = DefMeta.Of(u);
             meta.ParentName = parentName;
-            meta.ParentPackageId = parentPackageId?.ToLowerInvariant() ?? (_nodePackage.TryGetValue(original, out var pkg) && pkg != "ludeon.rimworld" ? pkg : null);
+            meta.ParentRequires = _nodeRequires[original];
             meta.ParentBaseline = p;
             meta.ParentNode = resolved;
             return u;
@@ -298,19 +338,27 @@ namespace RimSdk.Engine
 
         // ------------------------------------------------------------------ mod verification support
 
-        /// <summary>Makes the mod's types resolvable by name (Class="MyMod.CompFoo") through GenTypes.</summary>
-        public void RegisterModAssembly(Assembly assembly, string packageId)
+        /// <summary>The mod being built, as the game sees it. Set by <see cref="RegisterMod"/>.</summary>
+        public ModContentPack ModPack { get; private set; }
+
+        /// <summary>
+        /// Adds the mod being built to the running mods: its types become resolvable by name
+        /// (Class="MyMod.CompFoo") and its textures and shaders can be found. Returns what the game logged.
+        /// </summary>
+        public List<LogMessage> RegisterMod(Assembly assembly, string packageId, string projectDir) => Capture(() =>
         {
-            var pack = (ModContentPack)FormatterServices.GetUninitializedObject(typeof(ModContentPack));
-            typeof(ModContentPack).GetField("packageIdInt", AnyInstance)?.SetValue(pack, packageId?.ToLowerInvariant() ?? "rimsdk.mod");
-            typeof(ModContentPack).GetField("nameInt", AnyInstance)?.SetValue(pack, packageId ?? "mod");
-            typeof(ModContentPack).GetField("defs", AnyInstance)?.SetValue(pack, new List<Def>());
-            pack.assemblies = new ModAssemblyHandler(pack);
-            pack.assemblies.loadedAssemblies.Add(assembly);
-            var running = (IList)typeof(LoadedModManager).GetField("runningMods", AnyStatic).GetValue(null);
-            running.Add(pack);
+            packageId ??= "rimsdk.mod";
+            ModPack = new ModContentPack(new DirectoryInfo(projectDir), packageId, packageId, LoadedPackages.Count, packageId, official: false)
+            {
+                // The project's content folders are at its root, whatever version folders it also has.
+                foldersToLoadDescendingOrder = new List<string> { projectDir },
+            };
+            ModPack.assemblies.loadedAssemblies.Add(assembly);
+            ((IList)typeof(LoadedModManager).GetField("runningMods", AnyStatic).GetValue(null)).Add(ModPack);
             GenTypes.ClearCache();
-        }
+            ModPack.GetContentHolder<UnityEngine.Texture2D>().ReloadAll();
+            ShaderDefRegistry.RegisterShaderDirectories();
+        });
 
         /// <summary>Runs <paramref name="action"/> and returns everything the game logged meanwhile.</summary>
         public List<LogMessage> Capture(Action action)
@@ -333,6 +381,10 @@ namespace RimSdk.Engine
             SetStatic(typeof(Log), "messageCount", 0);
             SetStatic(typeof(Log), "reachedMaxMessagesLimit", false);
         }
+
+        /// <summary>A logged exception's messages, including those of inner exceptions, on one line.</summary>
+        public static string WithoutStackTrace(string text) => string.Join(" | ", (text ?? "").Split('\n').Select(l => l.Trim())
+            .Where(l => l.Length > 0 && !l.StartsWith("at ", StringComparison.Ordinal) && !l.StartsWith("---", StringComparison.Ordinal)).Distinct().Take(6));
 
         public static string FirstLine(string text)
         {

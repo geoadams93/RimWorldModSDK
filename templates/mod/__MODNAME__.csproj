@@ -7,7 +7,7 @@
 
     Definitions/  C# that declares defs, patches, translations and About.xml (build time only, never shipped)
     Source/       your mod's code (comps, Harmony patches, ...) - compiled into the mod's DLL
-    Textures/ Sounds/ Languages/ About/ Defs/ Patches/   copied into the mod as-is
+    Textures/ Sounds/ Shaders/ Languages/ About/ Defs/ Patches/   copied into the mod as-is
   -->
   <PropertyGroup>
     <RimSdkRoot>__SDKROOT__</RimSdkRoot>
